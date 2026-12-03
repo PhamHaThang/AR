@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d265cfc4a1dc8714490003ad05d15deb, type: 3}
+  m_Name: AppDefaults
+  m_EditorClassIdentifier: Assembly-CSharp::RungChuongVang.AppDefaults
+  demoPhone: 0912345678
+  demoName: "B\u1EA3o Ng\u1ECDc"
+  demoAge: 7
+  demoAvatar: 1
+  demoSalt: GrjUneEY7VEQt4pRwcl0NA==
+  demoVerifier: bTDT5IudtxTJCRwStdhgxTKUxPQ2c2mEQ4xocF/wJkA=
+  startingAge: 6
+  startingAvatar: 0
+  startingCoins: 10
+  lockedStickerCard: {fileID: 21300000, guid: dcf02899d7d94d94c9d92b63ba1e8583, type: 3}
+  chapterStickerCards:
+  - {fileID: 21300000, guid: 41d0c800fe95691469be8c0e7677d1e7, type: 3}
+  - {fileID: 21300000, guid: 9f518493d6913df4e81080b6f946d26f, type: 3}
+  - {fileID: 21300000, guid: 1bfcb5179ce117a429f0c78d1886aa79, type: 3}
+  - {fileID: 21300000, guid: fd84a810e5fc20945b53ee6743d9bf0a, type: 3}
+  startingShirt: 0
+  startingShirts: 2
+  readMail: 12
+  bluePrice: 0
+  pinkPrice: 10
+  starPrice: 15
+  heartPrice: 15
+  quizReward: 10
+  music: 0.7
+  arVolume: 0.6
+  effects: 0.5
+  textSize: 0.5
+  vibration: 1
+  touchFeedback: 1
+  previewChapter: 0
+  bookScanner: {fileID: 6165550306246493140, guid: e28086281e0e459499ffa556dfa091ea, type: 3}
