@@ -67,6 +67,7 @@ namespace RungChuongVang
         private void BindWelcome()
         {
             var introButton = Hit(ScreenId.Intro, "Mở Rung Chuông Vàng", 0, 0, Width, Height, BeginOnboarding);
+            introButton.GetComponent<ControlFeedback>().enabled = false;
             AppScreenLayout.Stretch((RectTransform)introButton.transform);
             var onboarding = new[]
             {
@@ -345,10 +346,15 @@ namespace RungChuongVang
                 introDelay = null;
             }
             var previous = current;
-            Root(current).gameObject.SetActive(false);
+            FinishIntroCrossfade();
+            bool crossfadeFromIntro = previous == ScreenId.Intro && screen != ScreenId.Intro;
+            if (!crossfadeFromIntro)
+                Root(current).gameObject.SetActive(false);
             current = screen;
             Root(current).gameObject.SetActive(true);
             PlayEntrance(screen, direction);
+            if (crossfadeFromIntro)
+                StartIntroCrossfade();
             StartTabChange(previous, screen);
             deviceBackground.color = screen == ScreenId.Scan ? Color.clear : ViewFor(screen).pageColor;
             currentFrame = Time.frameCount;
@@ -423,7 +429,15 @@ namespace RungChuongVang
 
         private IEnumerator AutoStart()
         {
-            yield return new WaitForSecondsRealtime(2.1f);
+            // Wait for startup warmup + full layered Intro reveal (~1.42s) + ~2.6s hold before crossfading out
+            yield return null;
+            yield return null;
+            float waited = 0f;
+            while (waited < 4.0f && current == ScreenId.Intro)
+            {
+                waited += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+                yield return null;
+            }
             introDelay = null;
             BeginOnboarding();
         }
@@ -610,7 +624,7 @@ namespace RungChuongVang
 
         private void HandleSwipeNavigation()
         {
-            if (notice != null || (current != ScreenId.OnboardingScan && current != ScreenId.OnboardingStory
+            if (notice != null || (current != ScreenId.Intro && current != ScreenId.OnboardingScan && current != ScreenId.OnboardingStory
                 && current != ScreenId.OnboardingStickers && current != ScreenId.Guide && current != ScreenId.GuideNext))
             {
                 swipeTracking = false;
@@ -658,6 +672,9 @@ namespace RungChuongVang
         {
             switch (current)
             {
+                case ScreenId.Intro:
+                    if (dir > 0) BeginOnboarding();
+                    break;
                 case ScreenId.OnboardingScan:
                     if (dir > 0) Open(ScreenId.OnboardingStory);
                     else PlayWiggle(LayerAt(ScreenId.OnboardingScan, "3635:8389"), 5f, 0.22f);

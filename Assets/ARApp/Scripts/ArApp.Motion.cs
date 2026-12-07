@@ -9,11 +9,18 @@ namespace RungChuongVang
     {
         private readonly Dictionary<ScreenId, List<EntranceLayer>> entrances = new();
         private List<EntranceLayer> playingEntrance;
-        private double entranceStarted;
+        private float entranceElapsed;
+        private int entranceWarmupFrames;
         private int guideDirection;
         private readonly Dictionary<ScreenId, Image> tabArtwork = new();
         private Image outgoingTabs, incomingTabs;
         private double tabChangeStarted;
+
+        // Silky crossfade overlay when leaving the Intro splash screen (eliminates blank-frame flash/jerk)
+        private RectTransform outgoingIntroRoot;
+        private CanvasGroup outgoingIntroGroup;
+        private float introFadeElapsed;
+        private const float IntroFadeDuration = 0.36f;
 
         // Idle celebratory elements on reward screens (StickerPrize & GrandPrize)
         private readonly Dictionary<ScreenId, PrizeIdleMotion> prizeIdles = new();
@@ -22,7 +29,7 @@ namespace RungChuongVang
         // Gentle twinkling glow halos for stars on Intro, Onboarding, and Guide screens
         private readonly Dictionary<ScreenId, List<StarGlow>> screenStars = new();
         private Sprite softGlowSprite;
-        private double starGlowStarted;
+        private float starGlowElapsed;
 
         // Lightweight unscaled-time micro-interaction animations (scale pop, wiggle, slide, color, width)
         private readonly List<UiMicroAnim> microAnims = new();
@@ -179,13 +186,13 @@ namespace RungChuongVang
         {
             screenStars.Clear();
 
-            // 4 Sparkle stars on Intro
+            // 4 Sparkle stars on Intro (synced exactly with Beat 5 of Intro choreography)
             var introSpecs = new[]
             {
-                (id: "3635:8345", delay: 0.16f, phase: 0.4f, speed: 4.0f, gold: false),
-                (id: "3635:8347", delay: 0.26f, phase: 2.1f, speed: 4.5f, gold: false),
-                (id: "3635:8349", delay: 0.34f, phase: 3.7f, speed: 4.2f, gold: true),
-                (id: "3635:8351", delay: 0.42f, phase: 5.1f, speed: 4.8f, gold: true)
+                (id: "3635:8345", delay: 0.78f, phase: 0.4f, speed: 4.0f, gold: false),
+                (id: "3635:8347", delay: 0.88f, phase: 2.1f, speed: 4.5f, gold: false),
+                (id: "3635:8349", delay: 0.98f, phase: 3.7f, speed: 4.2f, gold: true),
+                (id: "3635:8351", delay: 1.08f, phase: 5.1f, speed: 4.8f, gold: true)
             };
             foreach (var s in introSpecs)
             {
@@ -264,7 +271,11 @@ namespace RungChuongVang
             if (!screenStars.TryGetValue(current, out var list) || list.Count == 0)
                 return;
 
-            float elapsed = (float)(Time.unscaledTimeAsDouble - starGlowStarted);
+            if (entranceWarmupFrames > 0)
+                return;
+
+            starGlowElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+            float elapsed = starGlowElapsed;
             for (int i = 0; i < list.Count; i++)
             {
                 var s = list[i];
@@ -305,10 +316,11 @@ namespace RungChuongVang
                     s.coreImage.color = new Color(1f, 1f, 1f, coreAlpha);
                 }
 
-                // Subtle brightness-matching breath on standalone Intro star sprites (no rotation)
+                // Smoothly blend into gentle brightness-matching breath on standalone Intro star sprites (zero scale snap!)
                 if (s.star != null && elapsed > s.delay + 0.30f)
                 {
-                    float starScale = Mathf.Lerp(0.94f, 1.12f, sparkle);
+                    float breathBlend = Mathf.Clamp01((elapsed - (s.delay + 0.30f)) / 0.25f);
+                    float starScale = Mathf.Lerp(1f, Mathf.Lerp(0.95f, 1.10f, sparkle), breathBlend);
                     s.star.localScale = Vector3.one * starScale;
                 }
             }
@@ -490,17 +502,19 @@ namespace RungChuongVang
 
         private void BindEntranceMotion()
         {
+            // Intro choreography: clean green background + 2 ellipses appear first (0.00..0.16s),
+            // then notebook pages -> Mascot Sóc -> paperclip & sticky note -> title wordmark -> 4 twinkling stars rise smoothly!
             const ScreenId intro = ScreenId.Intro;
-            Add(intro, "3635:8340", 0, .35f, y: -20);
-            Add(intro, "3635:8341", .05f, .35f, y: -20);
-            Add(intro, "3635:8342", .1f, .3f, y: 12);
-            Add(intro, "3635:8343", .07f, .3f, y: 10);
-            Add(intro, "3635:8344", .14f, .48f, y: -14, scale: .85f);
-            Add(intro, "3635:8359", .33f, .42f, y: -12, scale: .94f);
-            Add(intro, "3635:8345", .16f, .30f, scale: .3f);
-            Add(intro, "3635:8347", .26f, .30f, scale: .3f);
-            Add(intro, "3635:8349", .34f, .30f, scale: .3f);
-            Add(intro, "3635:8351", .42f, .30f, scale: .3f);
+            Add(intro, "3635:8340", .16f, .50f, y: -64, scale: .90f); // Trang giấy
+            Add(intro, "3635:8341", .24f, .50f, y: -72, scale: .90f); // Trang giấy 2
+            Add(intro, "3635:8344", .38f, .56f, y: -58, scale: .72f); // Mascot/Sóc
+            Add(intro, "3635:8343", .50f, .40f, y: 28,  scale: .78f); // Kẹp giấy
+            Add(intro, "3635:8342", .56f, .42f, y: -24, scale: .76f); // Giấy nhớ
+            Add(intro, "3635:8359", .68f, .52f, y: -44, scale: .84f); // Rung Chuông Vàng
+            Add(intro, "3635:8345", .78f, .34f, scale: .25f);         // Sparkle 1
+            Add(intro, "3635:8347", .88f, .34f, scale: .25f);         // Sparkle 2
+            Add(intro, "3635:8349", .98f, .34f, scale: .25f);         // Sparkle 3
+            Add(intro, "3635:8351", 1.08f, .34f, scale: .25f);        // Sparkle 4
             BindStarGlows();
 
             Onboarding(ScreenId.OnboardingScan, "3655:11983", "3635:8387", "3635:8388", "3635:8389");
@@ -654,12 +668,17 @@ namespace RungChuongVang
             if (playingEntrance != null)
                 foreach (var layer in playingEntrance)
                     layer.Reset();
-            entranceStarted = Time.unscaledTimeAsDouble;
-            prizeIdleStarted = entranceStarted;
-            starGlowStarted = entranceStarted;
+            entranceElapsed = 0f;
+            starGlowElapsed = 0f;
+            // Wait 2 startup frames during cold boot (Awake/Frame 1) so the clean green background shows first
+            // and the Intro reveal never skips or hitches on mobile/Editor startup!
+            entranceWarmupFrames = Time.frameCount <= 1 ? 2 : 0;
+            prizeIdleStarted = Time.unscaledTimeAsDouble;
             ResetPrizeIdle(screen);
             ResetStarGlows(screen);
-            UpdateEntrance();
+            if (playingEntrance != null)
+                foreach (var layer in playingEntrance)
+                    layer.Apply(0f, guideDirection);
         }
 
         private void ResetPrizeIdle(ScreenId screen)
@@ -702,14 +721,68 @@ namespace RungChuongVang
 
         private void UpdateEntrance()
         {
+            UpdateIntroCrossfade();
+            if (entranceWarmupFrames > 0)
+            {
+                entranceWarmupFrames--;
+                return;
+            }
             if (playingEntrance == null)
                 return;
-            float elapsed = (float)(Time.unscaledTimeAsDouble - entranceStarted);
+            // Clamp dt per frame so a single cold-start hitch can never make foreground layers snap or jump!
+            entranceElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
             bool finished = true;
             foreach (var layer in playingEntrance)
-                finished &= layer.Apply(elapsed, guideDirection);
+                finished &= layer.Apply(entranceElapsed, guideDirection);
             if (finished)
                 playingEntrance = null;
+        }
+
+        private void StartIntroCrossfade()
+        {
+            FinishIntroCrossfade();
+            RectTransform introRoot = Root(ScreenId.Intro);
+            if (introRoot == null) return;
+            if (!introRoot.TryGetComponent(out CanvasGroup cg))
+                cg = introRoot.gameObject.AddComponent<CanvasGroup>();
+            outgoingIntroRoot = introRoot;
+            outgoingIntroGroup = cg;
+            outgoingIntroGroup.alpha = 1f;
+            outgoingIntroGroup.blocksRaycasts = false;
+            outgoingIntroGroup.interactable = false;
+            outgoingIntroRoot.localScale = Vector3.one;
+            outgoingIntroRoot.SetAsLastSibling();
+            outgoingIntroRoot.gameObject.SetActive(true);
+            introFadeElapsed = 0f;
+        }
+
+        private void UpdateIntroCrossfade()
+        {
+            if (outgoingIntroRoot == null || outgoingIntroGroup == null)
+                return;
+            introFadeElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+            float t = Mathf.Clamp01(introFadeElapsed / IntroFadeDuration);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
+            outgoingIntroGroup.alpha = 1f - ease;
+            outgoingIntroRoot.localScale = Vector3.one * (1f + ease * 0.035f);
+            if (t >= 1f)
+                FinishIntroCrossfade();
+        }
+
+        private void FinishIntroCrossfade()
+        {
+            if (outgoingIntroRoot == null) return;
+            if (outgoingIntroGroup != null)
+            {
+                outgoingIntroGroup.alpha = 1f;
+                outgoingIntroGroup.blocksRaycasts = true;
+                outgoingIntroGroup.interactable = true;
+            }
+            outgoingIntroRoot.localScale = Vector3.one;
+            if (current != ScreenId.Intro)
+                outgoingIntroRoot.gameObject.SetActive(false);
+            outgoingIntroRoot = null;
+            outgoingIntroGroup = null;
         }
 
         private void FinishEntrance()

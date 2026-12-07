@@ -73,6 +73,9 @@ namespace RungChuongVang
                     Debug.LogWarning($"C{i + 1}: kiểm tra nội dung, tên ảnh riêng và kích thước 22 × 27 cm.", this);
             }
             if (preview) ConfigurePreview(previewImage);
+            // Pre-warm Chapter 2's 3D diorama while inactive so page recognition pops in with zero frame hitch!
+            if (chapter2.content && !chapter2.content.Stage && origin && origin.Camera)
+                chapter2.content.Prepare(origin.Camera);
             gameObject.SetActive(true);
         }
 

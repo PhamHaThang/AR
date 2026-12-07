@@ -1109,6 +1109,7 @@ namespace RungChuongVang
         private void OnDisable()
         {
             FinishEntrance();
+            FinishIntroCrossfade();
             FinishTabChange();
             StopCamera();
             PlayerPrefs.Save();

@@ -301,7 +301,11 @@ namespace RungChuongVang
             lightScope.OnActiveChanged = active =>
             {
                 stageLightActive = active;
-                if (active) ApplyEnvironmentMood(envVitality);
+                if (active)
+                {
+                    UpdateClipBounds();
+                    ApplyEnvironmentMood(envVitality);
+                }
             };
 
             worldRoot = new GameObject("World").transform;
@@ -1318,15 +1322,16 @@ namespace RungChuongVang
             }
             ApplyWheelRotations(Mathf.Clamp(lateralSpeed * 2.2f, -26f, 26f));
 
-            // Keep parked letters gently bobbing in place & verge props swaying softly
+            // Keep parked letters gently bobbing & roadside verge props swaying softly with zero snap on launch
+            ScrollRoadAndScenery(0f);
             PositionStationaryDynamicObjects();
 
-            // Start the run as soon as the player tries dragging / steering left or right!
-            if (startMoveAccum >= 0.45f || Mathf.Abs(carX) >= 0.45f)
+            // Start the run smoothly as soon as the player tries dragging / steering left or right!
+            if (startMoveAccum >= 0.28f || Mathf.Abs(carX) >= 0.28f)
             {
                 state = State.Running;
                 launchRamp = 0f;
-                currentSpeed = 0.6f;
+                currentSpeed = 0f;
                 HintChanged?.Invoke(Hint);
             }
         }
@@ -1344,7 +1349,7 @@ namespace RungChuongVang
                     targetCarX = Mathf.Clamp(targetCarX + axis * 15f * dt, -RoadHalfLimitX, RoadHalfLimitX);
             }
 
-            // 2) Smooth continuous touch / mouse drag steering across the road!
+            // 2) Bulletproof continuous touch / mouse / pointer drag steering across the road!
             bool began = false, moved = false, ended = false;
             Vector2 pos = Vector2.zero;
 
@@ -1353,7 +1358,8 @@ namespace RungChuongVang
                 if (activeTouchId < 0)
                 {
                     var t0 = Touch.activeTouches[0];
-                    if (t0.phase == UnityEngine.InputSystem.TouchPhase.Began)
+                    if (t0.phase != UnityEngine.InputSystem.TouchPhase.Ended &&
+                        t0.phase != UnityEngine.InputSystem.TouchPhase.Canceled)
                     {
                         activeTouchId = t0.touchId;
                         began = true;
@@ -1369,7 +1375,8 @@ namespace RungChuongVang
                         found = true;
                         pos = t.screenPosition;
                         if (t.phase == UnityEngine.InputSystem.TouchPhase.Moved ||
-                            t.phase == UnityEngine.InputSystem.TouchPhase.Stationary)
+                            t.phase == UnityEngine.InputSystem.TouchPhase.Stationary ||
+                            t.phase == UnityEngine.InputSystem.TouchPhase.Began)
                             moved = true;
                         else if (t.phase == UnityEngine.InputSystem.TouchPhase.Ended ||
                                  t.phase == UnityEngine.InputSystem.TouchPhase.Canceled)
@@ -1388,23 +1395,48 @@ namespace RungChuongVang
                 if (mouse != null)
                 {
                     pos = mouse.position.ReadValue();
-                    if (mouse.leftButton.wasPressedThisFrame) began = true;
-                    else if (mouse.leftButton.isPressed && dragging) moved = true;
-                    else if (mouse.leftButton.wasReleasedThisFrame && dragging) ended = true;
+                    if (mouse.leftButton.isPressed)
+                    {
+                        if (!dragging) began = true;
+                        else moved = true;
+                    }
+                    else if (dragging)
+                    {
+                        ended = true;
+                    }
+                }
+                else if (Pointer.current != null)
+                {
+                    var ptr = Pointer.current;
+                    pos = ptr.position.ReadValue();
+                    if (ptr.press.isPressed)
+                    {
+                        if (!dragging) began = true;
+                        else moved = true;
+                    }
+                    else if (dragging)
+                    {
+                        ended = true;
+                    }
                 }
             }
 
             if (began)
             {
-                if (IsScreenPosOverUI(pos)) return;
+                if (IsScreenPosOverUI(pos))
+                {
+                    activeTouchId = -1;
+                    return;
+                }
                 dragging = true;
                 prevPointerPos = pos;
             }
             else if (moved && dragging)
             {
-                float dxPixels = pos.x - prevPointerPos.x;
+                float maxStep = Mathf.Max(60f, Screen.width * 0.18f);
+                float dxPixels = Mathf.Clamp(pos.x - prevPointerPos.x, -maxStep, maxStep);
                 prevPointerPos = pos;
-                // Map ~56% of screen width drag to the full road width [-4.15 .. +4.15] — effortless one-thumb drag!
+                // Map ~56% of screen width drag to the full road width — effortless one-thumb drag!
                 float screenSpan = Mathf.Max(220f, Screen.width * 0.56f);
                 float worldDelta = (dxPixels / screenSpan) * (RoadHalfLimitX * 2f);
                 targetCarX = Mathf.Clamp(targetCarX + worldDelta, -RoadHalfLimitX, RoadHalfLimitX);
@@ -1412,6 +1444,7 @@ namespace RungChuongVang
             else if (ended)
             {
                 dragging = false;
+                activeTouchId = -1;
             }
         }
 
@@ -1537,11 +1570,12 @@ namespace RungChuongVang
 
         private void TickRunnerSimulation(float dt)
         {
-            launchRamp = Mathf.MoveTowards(launchRamp, 1f, dt * 1.6f);
+            // Silky smooth 0 -> baseSpeed acceleration over ~0.85s so launch has zero abrupt snap/jerk!
+            launchRamp = Mathf.MoveTowards(launchRamp, 1f, dt * 1.18f);
             float progress = Mathf.Clamp01(thinkingLevel / (float)maxThinkingLevel);
-            float targetSpeed = Mathf.Lerp(baseSpeed, maxSpeed, progress * 0.8f) * Mathf.SmoothStep(0.25f, 1f, launchRamp);
+            float targetSpeed = Mathf.Lerp(baseSpeed, maxSpeed, progress * 0.8f) * Mathf.SmoothStep(0f, 1f, launchRamp);
             if (bumpCooldown > 0.6f) targetSpeed *= 0.60f;
-            currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, dt * 12f);
+            currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, dt * 6.5f);
 
             float moveZ = currentSpeed * dt;
             ScrollRoadAndScenery(moveZ);
