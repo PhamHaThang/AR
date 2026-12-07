@@ -366,6 +366,8 @@ namespace RungChuongVang
             return boothRoot.InverseTransformPoint(spawnWorld);
         }
 
+        internal void UpdateBoxDocking() => PositionBoxAtPhoneBottom();
+
         private void PositionBoxAtPhoneBottom()
         {
             if (!arBoxRoot || !arCamera) return;

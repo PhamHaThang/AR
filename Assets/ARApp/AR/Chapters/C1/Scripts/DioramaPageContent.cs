@@ -189,8 +189,9 @@ namespace RungChuongVang
             lightingRig.ShowBooth();
             booth.localScale = boothScale;
             booth.gameObject.SetActive(true);
-            assemblyGame.StartGame();
+            // Move preview camera to boothView BEFORE StartGame() docks the 3D box at screen bottom.
             ApplyPreviewCamera();
+            assemblyGame.StartGame();
         }
 
         private void FinishPaperWipe()
@@ -241,6 +242,8 @@ namespace RungChuongVang
             if (step == Step.PaperWipe)
             {
                 paperWipe.Tick(dt);
+                if (booth && booth.gameObject.activeSelf)
+                    assemblyGame.UpdateBoxDocking();
                 return;
             }
 
