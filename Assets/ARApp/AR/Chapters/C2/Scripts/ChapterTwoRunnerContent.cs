@@ -27,6 +27,7 @@ namespace RungChuongVang
         [SerializeField] private GameObject propsModelAsset;
         [SerializeField] private GameObject lettersModelAsset;
         [SerializeField] private Shader dioramaClipShader;
+        [SerializeField] private Shader transparentUnlitShader;
 
         [Header("Gameplay Tuning")]
         [SerializeField, Min(5)] private int maxThinkingLevel = 10;
@@ -416,7 +417,11 @@ namespace RungChuongVang
         private void BuildShadowAndSparkleAssets()
         {
             quadMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
-            var unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            // Dedicated always-transparent URP shader wired on prefab so Android/iOS builds NEVER strip
+            // transparent variants or fall back to opaque black rectangles!
+            Shader unlitShader = transparentUnlitShader
+                ? transparentUnlitShader
+                : Shader.Find("ARApp/Chapter2/TransparentUnlit");
             if (!unlitShader) return;
 
             // Soft radial contact shadow under car, rocks/logs, and hovering 3D letters
@@ -444,15 +449,8 @@ namespace RungChuongVang
         private static Material CreateTransparentUnlit(Shader shader, Texture2D tex, Color color, int queue)
         {
             var mat = new Material(shader);
-            mat.SetFloat("_Surface", 1f);
-            mat.SetFloat("_Blend", 0f);
-            mat.SetFloat("_Cull", 0f);
-            mat.SetFloat("_ZWrite", 0f);
-            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
             mat.SetTexture(IdBaseMap, tex);
             mat.SetColor(IdBaseColor, color);
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.renderQueue = queue;
             return mat;
         }
@@ -549,12 +547,13 @@ namespace RungChuongVang
             var col = plinth.GetComponent<Collider>();
             if (col) Destroy(col);
 
-            var litShader = Shader.Find("Universal Render Pipeline/Lit");
-            if (litShader)
+            Shader plinthShader = dioramaClipShader ? dioramaClipShader : Shader.Find("ARApp/Chapter2/DioramaClipLit");
+            if (plinthShader)
             {
-                plinthMat = new Material(litShader);
+                plinthMat = new Material(plinthShader);
                 plinthMat.SetColor(IdBaseColor, new Color(0.28f, 0.22f, 0.16f, 1f));
-                plinthMat.SetFloat(IdSmoothness, 0.08f);
+                plinthMat.SetFloat(IdUseClip, 0f);
+                plinthMat.SetFloat(IdFogAmount, 0f);
                 var mr = plinth.GetComponent<MeshRenderer>();
                 if (mr)
                 {
