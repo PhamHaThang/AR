@@ -58,6 +58,13 @@ namespace RungChuongVang
         [InspectorName("Bộ quét bốn chương")] public BookPageScanner bookScanner;
         [InspectorName("Chương xem thử trong Editor")] public BookPageScanner.Chapter previewChapter;
 
+        [Header("Giao diện tiến trình Chương 2")]
+        public Sprite c2ProgressCarIcon;
+        public Sprite c2ProgressGoalStar;
+        public Sprite c2ProgressMilestoneGem;
+        public Sprite c2DragHandIcon;
+        public Sprite c2SwipeArrowIcon;
+
 #if UNITY_EDITOR
         public bool HasValidDemoPhone => ArApp.NormalizePhone(demoPhone) != null;
 

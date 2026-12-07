@@ -293,6 +293,7 @@ namespace RungChuongVang
             UpdateTabChange();
             UpdateMicroAnims();
             UpdateTollBoothRewardMotion();
+            UpdateChapterTwoHud();
         }
 
         private void UpdateSafeArea()

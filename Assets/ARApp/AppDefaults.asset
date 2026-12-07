@@ -21,12 +21,6 @@ MonoBehaviour:
   startingAge: 6
   startingAvatar: 0
   startingCoins: 10
-  lockedStickerCard: {fileID: 21300000, guid: dcf02899d7d94d94c9d92b63ba1e8583, type: 3}
-  chapterStickerCards:
-  - {fileID: 21300000, guid: 41d0c800fe95691469be8c0e7677d1e7, type: 3}
-  - {fileID: 21300000, guid: 9f518493d6913df4e81080b6f946d26f, type: 3}
-  - {fileID: 21300000, guid: 1bfcb5179ce117a429f0c78d1886aa79, type: 3}
-  - {fileID: 21300000, guid: fd84a810e5fc20945b53ee6743d9bf0a, type: 3}
   startingShirt: 0
   startingShirts: 2
   readMail: 12
@@ -41,5 +35,16 @@ MonoBehaviour:
   textSize: 0.5
   vibration: 1
   touchFeedback: 1
-  previewChapter: 0
+  lockedStickerCard: {fileID: 21300000, guid: dcf02899d7d94d94c9d92b63ba1e8583, type: 3}
+  chapterStickerCards:
+  - {fileID: 21300000, guid: 41d0c800fe95691469be8c0e7677d1e7, type: 3}
+  - {fileID: 21300000, guid: 9f518493d6913df4e81080b6f946d26f, type: 3}
+  - {fileID: 21300000, guid: 1bfcb5179ce117a429f0c78d1886aa79, type: 3}
+  - {fileID: 21300000, guid: fd84a810e5fc20945b53ee6743d9bf0a, type: 3}
   bookScanner: {fileID: 6165550306246493140, guid: e28086281e0e459499ffa556dfa091ea, type: 3}
+  previewChapter: 1
+  c2ProgressCarIcon: {fileID: 21300000, guid: 0d93b239110780e4dbcb81dce88fe87c, type: 3}
+  c2ProgressGoalStar: {fileID: 21300000, guid: a9fd264979b328a45ba27115e25e69cb, type: 3}
+  c2ProgressMilestoneGem: {fileID: 21300000, guid: a2f021eca6c76f9468a086f4ec254ee8, type: 3}
+  c2DragHandIcon: {fileID: 21300000, guid: 9e329f497a4ac424194892325c52be52, type: 3}
+  c2SwipeArrowIcon: {fileID: 21300000, guid: c001ffa5f255e45459a56d0430c91d66, type: 3}

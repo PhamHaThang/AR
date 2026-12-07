@@ -10,7 +10,7 @@ using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 namespace RungChuongVang
 {
-    public sealed class DioramaPageContent : BookPageContent
+    public sealed class DioramaPageContent : BookPageContent, IGuidedBookPage
     {
         [SerializeField] private GameObject prefab;
         [SerializeField] private Material ghostSlotMaterial;
@@ -60,8 +60,18 @@ namespace RungChuongVang
         private readonly TollBoothAssemblyGame assemblyGame = new();
         private readonly List<RaycastResult> uiRaycastHits = new();
 
-        internal event Action<string> HintChanged;
+        public event Action<string> HintChanged;
         internal event Action<bool> AdmireStateChanged;
+        event Action<bool> IGuidedBookPage.RewardReadyChanged
+        {
+            add => AdmireStateChanged += value;
+            remove => AdmireStateChanged -= value;
+        }
+        bool IGuidedBookPage.IsRewardReady => IsAdmiring;
+        string IGuidedBookPage.RewardCaption => "Xoay ngắm trạm rồi nhận quà nhé!";
+        string IGuidedBookPage.Hint => Hint;
+        void IGuidedBookPage.ClaimReward() => ClaimReward();
+        void IGuidedBookPage.OnTrackingLost() => OnTrackingLost();
 
         internal bool IsAdmiring => step == Step.AdmireBooth;
 

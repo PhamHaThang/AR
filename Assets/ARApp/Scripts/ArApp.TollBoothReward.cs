@@ -7,6 +7,7 @@ namespace RungChuongVang
     {
         private RectTransform rewardBannerRoot;
         private RectTransform rewardButtonVisual;
+        private Text rewardCaptionLabel;
         private bool rewardBannerShown;
         private float rewardBannerSlide;
         private float rewardBannerDelay;
@@ -121,6 +122,7 @@ namespace RungChuongVang
             caption.horizontalOverflow = HorizontalWrapMode.Overflow;
             caption.text = "Xoay ngắm trạm rồi nhận quà nhé!";
             caption.raycastTarget = false;
+            rewardCaptionLabel = caption;
 
             // Official Figma primary green 3D button (exact BuildTextButton style: height 56, radius 20, Baloo 2 24px)
             rewardButtonVisual = BuildTextButton(
@@ -159,7 +161,7 @@ namespace RungChuongVang
             piece.raycastTarget = false;
         }
 
-        private void ShowRewardBanner(bool show)
+        private void ShowRewardBanner(bool show, string customCaption = null)
         {
             if (!show)
             {
@@ -174,8 +176,10 @@ namespace RungChuongVang
             }
 
             EnsureRewardBanner();
+            if (rewardCaptionLabel && !string.IsNullOrEmpty(customCaption))
+                rewardCaptionLabel.text = customCaption;
             rewardBannerShown = true;
-            rewardBannerDelay = 0.55f;
+            rewardBannerDelay = 0.45f;
             rewardBannerSlide = 0f;
             rewardPulseTime = 0f;
             rewardBannerRoot.anchoredPosition = new Vector2(0f, -RewardBannerHeight - 56f);
@@ -184,8 +188,7 @@ namespace RungChuongVang
 
         private void OnClaimTollBoothReward()
         {
-            if (guidedDiorama)
-                guidedDiorama.ClaimReward();
+            guidedPage?.ClaimReward();
         }
 
         private void UpdateTollBoothRewardMotion()

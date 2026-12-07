@@ -27,3 +27,13 @@ MonoBehaviour:
     m_SpecifySize: 1
     m_Name: C1_6_Right
     m_Texture: {fileID: 2800000, guid: f0f0d643399adcc40901fe8c2c5352f5, type: 3}
+  - m_SerializedGuid:
+      m_GuidLow: 5604693463522029089
+      m_GuidHigh: 17662265097729810052
+    m_SerializedTextureGuid:
+      m_GuidLow: 4428308241880152173
+      m_GuidHigh: 8492064452309329707
+    m_Size: {x: 0.22, y: 0.27}
+    m_SpecifySize: 1
+    m_Name: C2_Highway_Target
+    m_Texture: {fileID: 2800000, guid: 4133786d82e23d742ba79e61a0dfd975, type: 3}

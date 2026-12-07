@@ -1004,46 +1004,93 @@ namespace RungChuongVang
                 ShowMessage(ScreenId.Scan, "Chương này chưa có trang AR.");
         }
 
-        private DioramaPageContent guidedDiorama;
+        private IGuidedBookPage guidedPage;
+        private IThinkingMeterPage thinkingPage;
 
-        private void ShowChapterHint(string hint) => ShowMessage(ScreenId.Scan, hint);
+        private void ShowChapterHint(string hint)
+        {
+            if (thinkingPage != null) return;
+            ShowMessage(ScreenId.Scan, hint);
+        }
 
         private void OnPageVisibilityChanged(BookPageContent page)
         {
-            if (guidedDiorama)
+            if (guidedPage != null)
             {
-                guidedDiorama.HintChanged -= ShowChapterHint;
-                guidedDiorama.AdmireStateChanged -= ShowRewardBanner;
-                if (page == null) guidedDiorama.OnTrackingLost();
+                guidedPage.HintChanged -= ShowChapterHint;
+                guidedPage.RewardReadyChanged -= OnGuidedRewardReady;
+                if (page == null) guidedPage.OnTrackingLost();
             }
-            guidedDiorama = page as DioramaPageContent;
+            if (thinkingPage != null)
+            {
+                thinkingPage.ThinkingChanged -= OnThinkingChanged;
+                thinkingPage.DragGuideChanged -= SetChapterTwoDragGuide;
+            }
+            guidedPage = page as IGuidedBookPage;
+            thinkingPage = page as IThinkingMeterPage;
             bool visible = page != null;
             scanOverlay.gameObject.SetActive(!visible);
             scanGuide.gameObject.SetActive(!visible);
             if (!visible)
             {
                 ShowRewardBanner(false);
+                ShowChapterTwoHud(false);
                 ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
             }
-            if (guidedDiorama)
+            if (guidedPage != null)
             {
-                guidedDiorama.HintChanged += ShowChapterHint;
-                guidedDiorama.AdmireStateChanged += ShowRewardBanner;
-                scanGuide.gameObject.SetActive(true);
-                ShowChapterHint(guidedDiorama.Hint);
-                ShowRewardBanner(guidedDiorama.IsAdmiring);
+                guidedPage.HintChanged += ShowChapterHint;
+                guidedPage.RewardReadyChanged += OnGuidedRewardReady;
+                if (thinkingPage == null)
+                {
+                    scanGuide.gameObject.SetActive(true);
+                    ShowChapterHint(guidedPage.Hint);
+                    ShowRewardBanner(guidedPage.IsRewardReady, guidedPage.RewardCaption);
+                }
+                else
+                {
+                    scanGuide.gameObject.SetActive(false);
+                    ShowRewardBanner(false);
+                }
             }
+            if (thinkingPage != null)
+            {
+                thinkingPage.ThinkingChanged += OnThinkingChanged;
+                thinkingPage.DragGuideChanged += SetChapterTwoDragGuide;
+                ShowChapterTwoHud(true, thinkingPage.ThinkingLevel, thinkingPage.MaxThinkingLevel, thinkingPage.ShowDragGuide);
+            }
+            else
+            {
+                ShowChapterTwoHud(false);
+            }
+        }
+
+        private void OnGuidedRewardReady(bool ready)
+        {
+            if (thinkingPage != null)
+            {
+                ShowRewardBanner(false);
+                return;
+            }
+            ShowRewardBanner(ready, guidedPage?.RewardCaption);
         }
 
         private void StopCamera()
         {
-            if (guidedDiorama)
+            if (guidedPage != null)
             {
-                guidedDiorama.HintChanged -= ShowChapterHint;
-                guidedDiorama.AdmireStateChanged -= ShowRewardBanner;
+                guidedPage.HintChanged -= ShowChapterHint;
+                guidedPage.RewardReadyChanged -= OnGuidedRewardReady;
             }
-            guidedDiorama = null;
+            if (thinkingPage != null)
+            {
+                thinkingPage.ThinkingChanged -= OnThinkingChanged;
+                thinkingPage.DragGuideChanged -= SetChapterTwoDragGuide;
+            }
+            guidedPage = null;
+            thinkingPage = null;
             ShowRewardBanner(false);
+            ShowChapterTwoHud(false);
             if (scanStart != null)
             {
                 StopCoroutine(scanStart);
