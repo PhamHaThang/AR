@@ -946,6 +946,14 @@ namespace RungChuongVang
             AddBack(ScreenId.StickerPrize);
         }
 
+#if UNITY_IOS
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int ARApp_CameraAuthorizationStatus();
+
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void ARApp_RequestCameraAccess();
+#endif
+
         private IEnumerator StartCamera()
         {
 #if UNITY_ANDROID
@@ -961,6 +969,18 @@ namespace RungChuongVang
                     yield return null;
             }
             bool authorized = UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera);
+#elif UNITY_IOS
+            // Use the native AVFoundation request: Application.RequestUserAuthorization never showed
+            // the system prompt on device, so the app never appeared under Settings > Camera.
+            if (ARApp_CameraAuthorizationStatus() == 0)
+            {
+                ARApp_RequestCameraAccess();
+                float deadline = Time.realtimeSinceStartup + 60;
+                while (ARApp_CameraAuthorizationStatus() == 0 && current == ScreenId.Scan &&
+                       Time.realtimeSinceStartup < deadline)
+                    yield return null;
+            }
+            bool authorized = ARApp_CameraAuthorizationStatus() == 3;
 #else
             if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
                 yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
