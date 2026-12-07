@@ -263,12 +263,13 @@ namespace RungChuongVang
         private RectTransform NoticeCard(string title, float height)
         {
             if (notice != null)
-                CloseNotice();
+                CloseNotice(instant: true);
             var selected = EventSystem.current?.currentSelectedGameObject;
             returnFocus = selected == null ? null : selected.GetComponent<Selectable>();
             RectTransform root = Root(current);
             notice = Place(root, title, new Rect(0, 0, Width, Height));
             AppScreenLayout.Stretch(notice, -root.offsetMin, -root.offsetMax);
+            var noticeGroup = notice.gameObject.AddComponent<CanvasGroup>();
             var overlay = Shape(notice, "Nền hộp thoại", new Rect(0, 0, Width, Height), new Color(0, 0, 0, 0.5f));
             AppScreenLayout.Stretch(overlay.rectTransform);
             overlay.raycastTarget = true;
@@ -285,16 +286,33 @@ namespace RungChuongVang
             card.anchorMin = card.anchorMax = Vector2.one * 0.5f;
             card.anchoredPosition = Vector2.zero;
             Label(card, "Tiêu đề", new Rect(16, 16, 296, 49), title, 26, Ink, heading: true);
+
+            // Smooth backdrop fade + playful springy card pop-in
+            StartMicroAnim(notice, "modal", 0.22f, t =>
+            {
+                float fadeT = Mathf.Clamp01(t / 0.72f);
+                noticeGroup.alpha = 1f - (1f - fadeT) * (1f - fadeT);
+                float rem = 1f - t;
+                float ease = rem * rem * rem - 1.35f * t * rem * rem;
+                float scale = 1f - 0.14f * ease;
+                card.localScale = Vector3.one * scale;
+            }, () =>
+            {
+                if (noticeGroup != null) noticeGroup.alpha = 1f;
+                if (card != null) card.localScale = Vector3.one;
+            });
             return card;
         }
 
-        private void CloseNotice()
+        private void CloseNotice() => CloseNotice(instant: false);
+
+        private void CloseNotice(bool instant)
         {
             if (notice == null)
                 return;
-            notice.gameObject.SetActive(false);
-            Destroy(notice.gameObject);
+            RectTransform closing = notice;
             notice = null;
+            CancelMicroAnims(closing);
             foreach (Selectable control in noticeControls)
                 if (control != null)
                     control.interactable = true;
@@ -302,6 +320,33 @@ namespace RungChuongVang
             if (returnFocus != null && EventSystem.current != null)
                 returnFocus.Select();
             returnFocus = null;
+
+            if (instant || !closing.gameObject.activeInHierarchy)
+            {
+                closing.gameObject.SetActive(false);
+                Destroy(closing.gameObject);
+                return;
+            }
+
+            var group = closing.GetComponent<CanvasGroup>() ?? closing.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            var card = closing.Find("Hộp thoại") as RectTransform;
+            float startAlpha = group.alpha;
+            StartMicroAnim(closing, "modal-close", 0.13f, t =>
+            {
+                float ease = t * t;
+                group.alpha = startAlpha * (1f - ease);
+                if (card != null)
+                    card.localScale = Vector3.one * Mathf.Lerp(1f, 0.92f, ease);
+            }, () =>
+            {
+                if (closing != null)
+                {
+                    closing.gameObject.SetActive(false);
+                    Destroy(closing.gameObject);
+                }
+            });
         }
 
         private void ModalButton(RectTransform card, string title, Rect box, Action action, bool outline = false)
@@ -316,7 +361,8 @@ namespace RungChuongVang
         private void SimpleNotice(string title, string description)
         {
             var card = NoticeCard(title, 242);
-            Label(card, "Nội dung", new Rect(24, 68, 280, 87), description, 17, Muted);
+            var body = Label(card, "Nội dung", new Rect(24, 68, 280, 87), description, 17, Muted);
+            body.lineSpacing = 1.15f;
             ModalButton(card, "OK", new Rect(91, 169, 146, 56), CloseNotice);
         }
 
@@ -348,10 +394,11 @@ namespace RungChuongVang
                 CopyImage(Root(screen), "Minh họa hướng dẫn", new Rect(80, 147, 242, 302), example);
             Label(Root(screen), "Bước hướng dẫn", new Rect(27, 470, 348, 46),
                 first ? "Tìm biểu tượng AR" : "Giữ máy thật chắc tay", 27, Ink, heading: true);
-            Label(Root(screen), "Nội dung hướng dẫn", new Rect(48, 522, 306, 80),
+            var guideBody = Label(Root(screen), "Nội dung hướng dẫn", new Rect(44, 522, 314, 84),
                 first ? "Mở sách đến trang có biểu tượng AR và đặt sách ở nơi đủ sáng."
                     : "Mở Quét AR và đưa trọn trang sách vào khung. Chờ nhân vật xuất hiện nhé!",
                 17, Muted);
+            guideBody.lineSpacing = 1.15f;
         }
 
         private static Image CopyImage(RectTransform parent, string name, Rect box, Image source)
@@ -385,7 +432,7 @@ namespace RungChuongVang
                 int category = i;
                 outfitTabIcons[i] = GetGraphic<Image>(screen, $"wardrobe-tab-{i}");
                 var box = new Rect(17 + i * 92, 413, 92, 48);
-                Button tab = Hit(screen, categories[i], box, () => { outfitCategory = category; RefreshWardrobe(); });
+                Button tab = Hit(screen, categories[i], box, () => { outfitCategory = category; RefreshWardrobe(animate: true); });
                 tab.GetComponent<ControlFeedback>().enabled = false;
             }
             wardrobeClothes = new[]
@@ -395,13 +442,36 @@ namespace RungChuongVang
             };
             outfitControls = new Button[5];
             outfitFrames = new UiShape[5];
+            // Single reusable "None" (⊘) tile for categories without outfits yet (Quần, Giày, Mũ).
+            var emptyBox = new Rect(17, 479, 113, 112);
+            wardrobeEmptyTile = Place(Root(screen), "Ô trống mặc định", emptyBox);
+            Shape(wardrobeEmptyTile, "Bóng", new Rect(0, 5, 113, 112), SettingsShadow, 22);
+            Shape(wardrobeEmptyTile, "Thẻ", new Rect(0, 0, 113, 112), Color.white, 22, CardBorder, 3);
+            var noneIcon = Place(wardrobeEmptyTile, "Biểu tượng không mặc", new Rect(24, 24, 65, 64)).gameObject.AddComponent<Image>();
+            noneIcon.sprite = GetGraphic<Image>(screen, "outfit-0")?.sprite;
+            noneIcon.preserveAspect = true;
+            noneIcon.raycastTarget = false;
+            wardrobeEmptyTile.gameObject.SetActive(false);
+
             for (int i = 0; i < outfitControls.Length; i++)
             {
                 int outfit = i;
                 var box = new Rect(17 + i % 3 * 128, 479 + i / 3 * 126.5f, 113, 112);
                 outfitFrames[i] = Shape(Root(screen), "Trang phục đang chọn", box, Color.clear, 22, Green, 4);
                 outfitControls[i] = Hit(screen, i == 0 ? "Không mặc áo" : $"Áo {i}", box,
-                    () => { chosenOutfit = outfit; RefreshWardrobe(); });
+                    () =>
+                    {
+                        if (outfitCategory != 0)
+                        {
+                            PlayPop(wardrobeEmptyTile, 0.95f, 1.03f, 0.18f);
+                            return;
+                        }
+                        bool changed = chosenOutfit != outfit;
+                        chosenOutfit = outfit;
+                        RefreshWardrobe(animate: true);
+                        if (changed && wardrobeCharacter != null)
+                            PlayPop(wardrobeCharacter.rectTransform, 0.93f, 1.045f, 0.22f);
+                    });
                 outfitSprites[i] = GetGraphic<Image>(screen, $"outfit-{i}")?.sprite;
                 if (i >= 2)
                     GetGraphic<Text>(screen, $"wardrobe-price-{i}").text = defaults.Price(i).ToString();
@@ -483,24 +553,29 @@ namespace RungChuongVang
             Open(ScreenId.Wardrobe);
         }
 
-        private void RefreshWardrobe()
+        private void RefreshWardrobe(bool animate = false)
         {
             wardrobeBalance.text = coins.ToString();
             wardrobeCharacter.sprite = avatarPoses[storedAvatar];
             DressPortrait(outfitPreview, storedAvatar, chosenOutfit);
-            outfitTabHighlight.anchoredPosition = new Vector2(63.5f + 92 * outfitCategory,
-                outfitTabHighlight.anchoredPosition.y);
+            Vector2 tabTarget = new Vector2(63.5f + 92 * outfitCategory, outfitTabHighlight.anchoredPosition.y);
+            if (animate)
+                AnimateAnchoredPosition(outfitTabHighlight, tabTarget, 0.18f, "wardrobe-tab");
+            else
+                outfitTabHighlight.anchoredPosition = tabTarget;
             for (int i = 0; i < outfitTabIcons.Length; i++)
                 outfitTabIcons[i].color = i == outfitCategory ? new Color32(251, 255, 241, 255) : FieldGreen;
             bool showClothes = outfitCategory == 0;
             foreach (RectTransform layer in wardrobeClothes)
                 layer.gameObject.SetActive(showClothes);
+            if (wardrobeEmptyTile != null)
+                wardrobeEmptyTile.gameObject.SetActive(!showClothes);
             for (int i = 0; i < outfitControls.Length; i++)
             {
-                outfitControls[i].gameObject.SetActive(showClothes);
-                outfitFrames[i].gameObject.SetActive(showClothes && i == chosenOutfit);
+                outfitControls[i].gameObject.SetActive(showClothes || i == 0);
+                outfitFrames[i].gameObject.SetActive(showClothes ? i == chosenOutfit : i == 0);
             }
-            ShowMessage(ScreenId.Wardrobe, outfitCategory == 0 ? "" : "Danh mục này chưa có trang phục.");
+            ShowMessage(ScreenId.Wardrobe, showClothes ? "" : "Danh mục này chưa có trang phục.");
         }
 
         private void SaveOutfit()
@@ -535,8 +610,8 @@ namespace RungChuongVang
             allLabel = GetGraphic<Text>(screen, "3635:8212");
             unreadLabel = GetGraphic<Text>(screen, "3635:8214");
             AddBack(screen);
-            Hit(screen, "Tất cả", 16, 129, 87, 48, () => { unreadOnly = false; RefreshInbox(); });
-            Hit(screen, "Chưa đọc", 115, 129, 108, 48, () => { unreadOnly = true; RefreshInbox(); });
+            Hit(screen, "Tất cả", 16, 129, 87, 48, () => { unreadOnly = false; RefreshInbox(animate: true); });
+            Hit(screen, "Chưa đọc", 115, 129, 108, 48, () => { unreadOnly = true; RefreshInbox(animate: true); });
             string[] titleIds = { "3635:8220", "3635:8227", "3635:8234", "3635:8240" };
             string[] messageIds = { "3635:8221", "3635:8228", "3635:8235", "3635:8241" };
             string[] faceIds = { "3635:8215", "3635:8224", "3635:8231", "3635:8237" };
@@ -584,7 +659,7 @@ namespace RungChuongVang
             }
         }
 
-        private void RefreshInbox()
+        private void RefreshInbox(bool animate = false)
         {
             int unread = 0, visible = 0;
             for (int i = 0; i < mailRows.Count; i++)
@@ -596,7 +671,13 @@ namespace RungChuongVang
                     unread++;
                 row.root.gameObject.SetActive(show);
                 if (show)
-                    row.root.anchoredPosition = new Vector2(Width / 2f, -(189 + 114 * visible++ + 52.5f));
+                {
+                    Vector2 targetPos = new Vector2(Width / 2f, -(189 + 114 * visible++ + 52.5f));
+                    if (animate)
+                        AnimateAnchoredPosition(row.root, targetPos, 0.20f, "inbox-row");
+                    else
+                        row.root.anchoredPosition = targetPos;
+                }
                 row.shadow.enabled = row.dot.enabled = !read;
                 row.face.color = read ? Cream : Color.white;
                 row.title.color = read ? Muted : Ink;
@@ -717,10 +798,10 @@ namespace RungChuongVang
             var knob = (RectTransform)root.Find("Nút trắng");
             string key = Prefs + "Settings." + name;
             toggle.SetIsOnWithoutNotify(PlayerPrefs.GetInt(key, initial ? 1 : 0) == 1);
-            Refresh(toggle.isOn);
+            Refresh(toggle.isOn, instant: true);
             toggle.onValueChanged.AddListener(on =>
             {
-                Refresh(on);
+                Refresh(on, instant: false);
                 PlayerPrefs.SetInt(key, on ? 1 : 0);
                 if (on && Application.isMobilePlatform)
                     Handheld.Vibrate();
@@ -728,26 +809,70 @@ namespace RungChuongVang
             });
             return;
 
-            void Refresh(bool on)
+            void Refresh(bool on, bool instant)
             {
-                track.color = on ? Green : Pale;
-                knob.anchoredPosition = new Vector2(on ? 37 : 15, -15);
+                Color targetColor = on ? Green : Pale;
+                Vector2 targetPos = new Vector2(on ? 37 : 15, -15);
+                if (instant)
+                {
+                    track.color = targetColor;
+                    knob.anchoredPosition = targetPos;
+                }
+                else
+                {
+                    AnimateGraphicColor(track, targetColor, 0.16f);
+                    AnimateAnchoredPosition(knob, targetPos, 0.16f, "toggle-knob");
+                }
             }
+        }
+
+        private readonly List<(Text label, int baseSize)> scalableTexts = new();
+
+        private void CollectScalableTexts()
+        {
+            if (scalableTexts.Count > 0)
+                return;
+
+            void AddText(Text t)
+            {
+                if (t != null)
+                    scalableTexts.Add((t, t.fontSize));
+            }
+
+            AddText(homeName);
+            AddText(profileName);
+            AddText(GetGraphic<Text>(ScreenId.Guide, "3418:9194"));
+            AddText(GetGraphic<Text>(ScreenId.GuideNext, "3418:9593"));
+            AddText(Root(ScreenId.Guide).Find("Nội dung hướng dẫn")?.GetComponent<Text>());
+            AddText(Root(ScreenId.GuideNext).Find("Nội dung hướng dẫn")?.GetComponent<Text>());
+            AddText(GetGraphic<Text>(ScreenId.OnboardingScan, "3635:8388"));
+            AddText(GetGraphic<Text>(ScreenId.OnboardingStory, "3635:8414"));
+            AddText(GetGraphic<Text>(ScreenId.OnboardingStickers, "3635:8446"));
+            AddText(GetGraphic<Text>(ScreenId.Welcome, "3298:9739"));
+            AddText(GetGraphic<Text>(ScreenId.Home, "scan-card-hint"));
+            AddText(GetGraphic<Text>(ScreenId.Home, "home-guide-hint"));
+            AddText(GetGraphic<Text>(ScreenId.Home, "discover-intro"));
+            AddText(GetGraphic<Text>(ScreenId.Books, "3410:8327"));
+            AddText(GetGraphic<Text>(ScreenId.Quiz, "quiz-question"));
+            foreach (string id in new[] { "3635:8221", "3635:8228", "3635:8235", "3635:8241" })
+                AddText(GetGraphic<Text>(ScreenId.Inbox, id));
+            foreach (string id in new[] { "3624:7995", "3624:7999", "3624:8003", "3624:8009", "3624:8013", "3624:8016" })
+                AddText(GetGraphic<Text>(ScreenId.Settings, id));
         }
 
         private void ApplyTextSize(float value)
         {
-            float scale = Mathf.Lerp(0.9f, 1.1f, value);
-            if (homeName != null)
-                homeName.fontSize = Mathf.RoundToInt(24 * scale);
-            if (profileName != null)
-                profileName.fontSize = Mathf.RoundToInt(24 * scale);
-            var guide = GetGraphic<Text>(ScreenId.Guide, "3418:9194");
-            var guideNext = GetGraphic<Text>(ScreenId.GuideNext, "3418:9593");
-            if (guide != null)
-                guide.fontSize = Mathf.RoundToInt(32 * scale);
-            if (guideNext != null)
-                guideNext.fontSize = Mathf.RoundToInt(32 * scale);
+            CollectScalableTexts();
+            float neutral = Mathf.Clamp(defaults.textSize, 0.1f, 0.9f);
+            float scale = value <= neutral
+                ? Mathf.Lerp(0.90f, 1.0f, value / neutral)
+                : Mathf.Lerp(1.0f, 1.12f, (value - neutral) / (1f - neutral));
+            for (int i = 0; i < scalableTexts.Count; i++)
+            {
+                var entry = scalableTexts[i];
+                if (entry.label != null)
+                    entry.label.fontSize = Mathf.Max(11, Mathf.RoundToInt(entry.baseSize * scale));
+            }
         }
 
         private void ChangePhone()
@@ -950,6 +1075,7 @@ namespace RungChuongVang
         private Color faceColor, shadowColor, outlineColor, labelColor;
         private Vector2 facePosition, labelPosition;
         private float depth, outlineWidth;
+        private float pressBlend, pressTarget;
         private bool outlined;
 
         public void Initialize(RectTransform visual)
@@ -972,6 +1098,19 @@ namespace RungChuongVang
             transition = Transition.None;
         }
 
+        private void Update()
+        {
+            if (label == null || depth <= 0f || Mathf.Approximately(pressBlend, pressTarget))
+                return;
+            float speed = pressTarget > pressBlend ? 28f : 18f;
+            pressBlend = Mathf.MoveTowards(pressBlend, pressTarget, Time.unscaledDeltaTime * speed);
+            float ease = pressTarget > 0.5f ? pressBlend : 1f - Mathf.Pow(1f - pressBlend, 2f);
+            Vector2 offset = Vector2.down * (depth * ease);
+            label.rectTransform.anchoredPosition = labelPosition + offset;
+            if (face != null)
+                face.rectTransform.anchoredPosition = facePosition + offset;
+        }
+
         protected override void DoStateTransition(SelectionState state, bool instant)
         {
             if (label == null)
@@ -979,7 +1118,14 @@ namespace RungChuongVang
 
             bool pressed = state == SelectionState.Pressed;
             bool disabled = state == SelectionState.Disabled;
-            label.rectTransform.anchoredPosition = labelPosition + Vector2.down * (pressed ? depth : 0);
+            pressTarget = pressed ? 1f : 0f;
+            if (instant || !gameObject.activeInHierarchy)
+            {
+                pressBlend = pressTarget;
+                label.rectTransform.anchoredPosition = labelPosition + Vector2.down * (depth * pressBlend);
+                if (face != null)
+                    face.rectTransform.anchoredPosition = facePosition + Vector2.down * (depth * pressBlend);
+            }
             if (face == null)
                 label.color = disabled ? new Color32(153, 153, 153, 255)
                     : pressed ? new Color32(96, 122, 38, 255) : labelColor;
@@ -988,7 +1134,6 @@ namespace RungChuongVang
             if (face == null)
                 return;
 
-            face.rectTransform.anchoredPosition = facePosition + Vector2.down * (pressed ? depth : 0);
             face.color = disabled ? new Color32(204, 204, 204, 255)
                 : pressed ? (outlined ? new Color32(238, 255, 199, 255) : new Color32(146, 180, 69, 255)) : faceColor;
             face.border = disabled ? Color.clear

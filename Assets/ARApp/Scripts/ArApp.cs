@@ -192,8 +192,22 @@ namespace RungChuongVang
                             text.font = mediumFont;
                         if (layer.f == "Baloo 2" && layer.style == "ExtraBold")
                             text.font = heavyTitleFont;
-                        if (layer.line > 0 && text.font.fontSize > 0 && text.font.lineHeight > 0)
-                            text.lineSpacing = layer.line * text.font.fontSize / (text.fontSize * text.font.lineHeight);
+                        bool isHeadingFont = layer.f == "Baloo 2";
+                        bool isMultiLine = visual.height > layer.fs * 1.35f || layer.t.IndexOf('\n') >= 0;
+                        if (text.font.fontSize > 0 && text.font.lineHeight > 0)
+                        {
+                            float fontRatio = (float)text.font.fontSize / text.font.lineHeight;
+                            float minLineHeightRatio = isHeadingFont ? 1.32f : 1.35f;
+                            if (layer.line > 0)
+                            {
+                                float desiredRatio = Mathf.Max(layer.line / text.fontSize, minLineHeightRatio);
+                                text.lineSpacing = desiredRatio * fontRatio;
+                            }
+                            else if (isMultiLine)
+                            {
+                                text.lineSpacing = minLineHeightRatio * fontRatio;
+                            }
+                        }
                         if (layer.track != 0)
                             text.gameObject.AddComponent<FigmaTextTracking>().spacing = layer.track;
                         text.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -256,8 +270,8 @@ namespace RungChuongVang
             for (int i = 0; i < views.Length; i++)
                 views[i].root.gameObject.SetActive(i == (int)current);
             BindControls();
-            BindEntranceMotion();
             UpdateSafeArea();
+            BindEntranceMotion();
             bool resumeSession = !Application.isEditor && activeAccount != null;
             Open(resumeSession ? ScreenId.Home : ScreenId.Intro, true);
         }
@@ -274,7 +288,10 @@ namespace RungChuongVang
                 scanBeam.anchoredPosition = new Vector2(scanBeam.anchoredPosition.x, Height * .5f - y);
             }
             UpdateEntrance();
+            UpdateStarGlows();
+            UpdatePrizeIdle();
             UpdateTabChange();
+            UpdateMicroAnims();
             UpdateTollBoothRewardMotion();
         }
 
@@ -460,8 +477,11 @@ namespace RungChuongVang
         IPointerDownHandler, IPointerUpHandler
     {
         private UiShape target;
+        private RectTransform scaleTarget;
         private Color tint = Color.white;
         private float pressedAlpha = 0.22f, releasedAlpha = 0.08f;
+        private float targetScale = 1f, currentScale = 1f;
+        private bool useScale;
         public void Initialize(UiShape graphic) => target = graphic;
 
         public void UseStickerStyle()
@@ -471,16 +491,41 @@ namespace RungChuongVang
             target.SetVerticesDirty();
             pressedAlpha = 0.106f;
             releasedAlpha = 0;
+            scaleTarget = target.rectTransform.parent as RectTransform;
+            useScale = scaleTarget != null;
         }
 
         public void OnSelect(BaseEventData eventData) => SetOpacity(0.12f);
         public void OnDeselect(BaseEventData eventData) => SetOpacity(0);
-        public void OnPointerDown(PointerEventData eventData) => SetOpacity(pressedAlpha);
-        public void OnPointerUp(PointerEventData eventData) => SetOpacity(releasedAlpha);
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            SetOpacity(pressedAlpha);
+            if (useScale) targetScale = 0.94f;
+        }
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            SetOpacity(releasedAlpha);
+            if (useScale) targetScale = 1f;
+        }
+        private void Update()
+        {
+            if (!useScale || scaleTarget == null || Mathf.Approximately(currentScale, targetScale))
+                return;
+            float speed = targetScale < currentScale ? 24f : 16f;
+            currentScale = Mathf.Lerp(currentScale, targetScale, Mathf.Clamp01(Time.unscaledDeltaTime * speed));
+            if (Mathf.Abs(currentScale - targetScale) < 0.002f)
+                currentScale = targetScale;
+            scaleTarget.localScale = Vector3.one * currentScale;
+        }
         private void OnDisable()
         {
             if (target != null)
                 SetOpacity(0);
+            if (useScale && scaleTarget != null)
+            {
+                currentScale = targetScale = 1f;
+                scaleTarget.localScale = Vector3.one;
+            }
         }
 
         private void SetOpacity(float opacity)

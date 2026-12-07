@@ -29,6 +29,7 @@ namespace RungChuongVang
         private RectTransform outfitTabHighlight;
         private Image[] outfitTabIcons;
         private RectTransform[] wardrobeClothes;
+        private RectTransform wardrobeEmptyTile;
         private Button[] outfitControls;
         private RectTransform scanGuide, notice;
         private RectTransform scanOverlay, scanBeam, scanTop, scanBottom;
@@ -148,8 +149,11 @@ namespace RungChuongVang
                 avatarChoices[i] = GetGraphic<Image>(ScreenId.Avatar, $"avatar-portrait-{i}");
                 ButtonOn(avatarGrid, AvatarNames[i], AvatarCardBounds(i), () =>
                 {
+                    bool changed = chosenAvatar != choice;
                     chosenAvatar = choice;
                     RefreshAvatar();
+                    if (changed && avatarPreview != null)
+                        PlayPop(avatarPreview.rectTransform, 0.92f, 1.055f, 0.22f);
                 }, ScreenId.Avatar);
             }
         }
@@ -241,6 +245,7 @@ namespace RungChuongVang
                 {
                     chosenAnswer = answer;
                     PaintQuizChoices(chosenAnswer);
+                    PlayPop((RectTransform)quizChoices[answer].face.transform.parent, 0.96f, 1.035f, 0.18f);
                 });
             }
             TextButton(ScreenId.Quiz, "3418:9180", "Kiểm tra", CheckAnswer);
@@ -254,12 +259,25 @@ namespace RungChuongVang
         private void BindTabs(ScreenId screen)
         {
             AddFooterBleed(screen, new Color32(251, 255, 241, 255));
-            Hit(screen, "Trang chủ", 7, 775, 70, 72, () => Open(ScreenId.Home, true));
-            Hit(screen, "Hướng dẫn", 80, 775, 75, 72, () => Open(ScreenId.Guide, true));
+            AddTabHit(screen, "Trang chủ", 7, 775, 70, 72, ScreenId.Home);
+            AddTabHit(screen, "Hướng dẫn", 80, 775, 75, 72, ScreenId.Guide);
             Button scan = Hit(screen, "Quét AR", 159, 733, 85, 113, () => Open(ScreenId.Scan));
             UseSpriteStates(scan, GetGraphic<Image>(screen, "nav-scan-icon"), scanPressed);
-            Hit(screen, "Bộ sưu tập", 247, 775, 79, 72, () => Open(ScreenId.Books, true));
-            Hit(screen, "Tài khoản", 327, 775, 69, 72, () => Open(ScreenId.Profile, true));
+            AddTabHit(screen, "Bộ sưu tập", 247, 775, 79, 72, ScreenId.Books);
+            AddTabHit(screen, "Tài khoản", 327, 775, 69, 72, ScreenId.Profile);
+        }
+
+        private void AddTabHit(ScreenId screen, string name, float x, float y, float w, float h, ScreenId target)
+        {
+            Button tab = Hit(screen, name, x, y, w, h, () =>
+            {
+                if (current == target)
+                    return;
+                if (target == ScreenId.Guide && current == ScreenId.GuideNext)
+                    return;
+                Open(target, true);
+            });
+            tab.GetComponent<ControlFeedback>().enabled = false;
         }
 
         private void Open(ScreenId screen, bool clearHistory = false)
@@ -405,7 +423,7 @@ namespace RungChuongVang
 
         private IEnumerator AutoStart()
         {
-            yield return new WaitForSecondsRealtime(1.25f);
+            yield return new WaitForSecondsRealtime(2.1f);
             introDelay = null;
             BeginOnboarding();
         }
@@ -455,6 +473,7 @@ namespace RungChuongVang
                 authErrorLabel.text = error;
                 authErrorLabel.enabled = true;
             }
+            PlayWiggle(face.rectTransform, 5f, 0.24f);
             return true;
         }
 
@@ -525,10 +544,7 @@ namespace RungChuongVang
             label.text = $"{count}/{total}";
             var track = LayerAt(screen, "collection-track");
             var progress = LayerAt(screen, "collection-progress");
-            float width = track.sizeDelta.x * count / (float)total;
-            float center = track.anchoredPosition.x - (track.sizeDelta.x - width) / 2;
-            progress.sizeDelta = new Vector2(width, progress.sizeDelta.y);
-            progress.anchoredPosition = new Vector2(center, progress.anchoredPosition.y);
+            AnimateProgressBar(progress, track, count / (float)total, 0.38f);
         }
 
         private void RefreshAvatar()
@@ -563,6 +579,8 @@ namespace RungChuongVang
             if (chosenAnswer != 1)
             {
                 ShowMessage(ScreenId.Quiz, chosenAnswer < 0 ? "Chọn một đáp án nhé." : "Thử chọn đáp án khác nhé!");
+                if (chosenAnswer >= 0 && chosenAnswer < quizChoices.Length)
+                    PlayWiggle((RectTransform)quizChoices[chosenAnswer].face.transform.parent, 6f, 0.26f);
                 return;
             }
             if (activeAccount != null && !activeAccount.quizComplete)
@@ -586,10 +604,96 @@ namespace RungChuongVang
             }
         }
 
+        private bool swipeTracking;
+        private Vector2 swipeStartPos;
+        private double swipeStartTime;
+
+        private void HandleSwipeNavigation()
+        {
+            if (notice != null || (current != ScreenId.OnboardingScan && current != ScreenId.OnboardingStory
+                && current != ScreenId.OnboardingStickers && current != ScreenId.Guide && current != ScreenId.GuideNext))
+            {
+                swipeTracking = false;
+                return;
+            }
+
+            var pointer = Pointer.current;
+            if (pointer == null)
+                return;
+
+            if (pointer.press.wasPressedThisFrame)
+            {
+                swipeStartPos = pointer.position.ReadValue();
+                swipeStartTime = Time.unscaledTimeAsDouble;
+                swipeTracking = true;
+                return;
+            }
+
+            if (!swipeTracking)
+                return;
+
+            Vector2 delta = pointer.position.ReadValue() - swipeStartPos;
+            float absX = Mathf.Abs(delta.x);
+            float absY = Mathf.Abs(delta.y);
+            float minSwipe = Mathf.Max(42f, Screen.width * 0.10f);
+            float instantSwipe = Mathf.Max(95f, Screen.width * 0.24f);
+            bool released = pointer.press.wasReleasedThisFrame;
+            bool elapsedOk = (Time.unscaledTimeAsDouble - swipeStartTime) < 0.85;
+
+            if ((released && elapsedOk && absX >= minSwipe && absX > absY * 1.3f) ||
+                (!released && pointer.press.isPressed && absX >= instantSwipe && absX > absY * 1.5f))
+            {
+                swipeTracking = false;
+                if (EventSystem.current != null)
+                    EventSystem.current.SetSelectedGameObject(null);
+                OnHorizontalSwipe(delta.x < 0 ? 1 : -1);
+                return;
+            }
+
+            if (released || !pointer.press.isPressed)
+                swipeTracking = false;
+        }
+
+        private void OnHorizontalSwipe(int dir)
+        {
+            switch (current)
+            {
+                case ScreenId.OnboardingScan:
+                    if (dir > 0) Open(ScreenId.OnboardingStory);
+                    else PlayWiggle(LayerAt(ScreenId.OnboardingScan, "3635:8389"), 5f, 0.22f);
+                    break;
+                case ScreenId.OnboardingStory:
+                    if (dir > 0) Open(ScreenId.OnboardingStickers);
+                    else
+                    {
+                        if (history.Count > 0 && history.Peek() == ScreenId.OnboardingScan)
+                            history.Pop();
+                        Display(ScreenId.OnboardingScan, -1);
+                    }
+                    break;
+                case ScreenId.OnboardingStickers:
+                    if (dir > 0) FinishOnboarding(false);
+                    else
+                    {
+                        if (history.Count > 0 && history.Peek() == ScreenId.OnboardingStory)
+                            history.Pop();
+                        Display(ScreenId.OnboardingStory, -1);
+                    }
+                    break;
+                case ScreenId.Guide:
+                    Display(ScreenId.GuideNext, dir);
+                    break;
+                case ScreenId.GuideNext:
+                    Display(ScreenId.Guide, dir);
+                    break;
+            }
+        }
+
         private void HandleInput()
         {
             if (Time.frameCount == currentFrame)
                 return;
+            HandleSwipeNavigation();
             if (Keyboard.current?.escapeKey.wasPressedThisFrame == true || Gamepad.current?.buttonEast.wasPressedThisFrame == true)
             {
                 if (EventSystem.current?.currentSelectedGameObject?.GetComponent<InputField>()?.isFocused != true)

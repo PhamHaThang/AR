@@ -36,11 +36,11 @@ namespace RungChuongVang
                     badge = Shape(box, "Nền ký hiệu", new Rect(inset, 28, 30, 30), BadgeFill, 15),
                     letter = Label(box, "Ký hiệu", new Rect(inset, 28, 30, 30), ((char)('A' + i)).ToString(),
                         16, DeepGreen, heading: true),
-                    label = Label(box, "Nội dung", new Rect(inset + 40, 0, 110, 86), answers[i],
-                        15, Ink, TextAnchor.MiddleLeft, heading: true)
+                    label = Label(box, "Nội dung", new Rect(inset + 38, 0, 126, 86), answers[i],
+                        16, Ink, TextAnchor.MiddleLeft, heading: true)
                 };
                 choice.letter.font = heavyTitleFont;
-                choice.label.lineSpacing = 1.1f * titleFont.fontSize / titleFont.lineHeight;
+                choice.label.lineSpacing = 1.34f * titleFont.fontSize / titleFont.lineHeight;
                 var textShadow = choice.label.gameObject.AddComponent<Shadow>();
                 textShadow.effectColor = DeepGreen;
                 textShadow.effectDistance = new Vector2(0, -1.5f);

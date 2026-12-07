@@ -44,6 +44,10 @@ internal static class ArAppSceneBuilder
             .ToDictionary(name => name, FindSprite);
 
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        // Re-fetch ScriptableObject after NewScene, which can unload unreferenced assets.
+        defaults = AppDefaultsInspector.ProjectDefaults;
+        if (!defaults)
+            throw new InvalidOperationException("Thiếu asset AppDefaults của app.");
 
         var camera = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
         camera.tag = "MainCamera";
