@@ -1,59 +1,136 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
+using UnityEngine.UI;
+using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 namespace RungChuongVang
 {
     public sealed class DioramaPageContent : BookPageContent
     {
         [SerializeField] private GameObject prefab;
-        private enum Step { TapMilo, RevealBooth, TapBooth, Complete }
-        private const float RevealSeconds = .9f;
+        [SerializeField] private Material ghostSlotMaterial;
+        [Header("Hộp AR chứa mảnh ghép (để trống sẽ dùng hộp mẫu 3D)")]
+        [SerializeField] private GameObject boxPrefab;
+
+        private enum Step { TapMilo, PaperWipe, AssembleBooth, AdmireBooth, Complete }
+
         private Step step;
         private BookPageScanner scanner;
         private DioramaLighting lightingRig;
+        private Animation chapterAnimation;
         private Transform booth;
+        private Transform booksProp;
+        private Transform paperProp;
         private Vector3 boothScale;
         private SkinnedMeshRenderer milo;
         private BoxCollider miloTarget;
+        private BoxCollider boothTarget;
         private Renderer[] miloSubjects;
         private Renderer[] boothSubjects;
+        private Camera activeCamera;
         private Camera previewCamera;
         private Vector3 miloView, boothView;
-        private float revealTime;
+        private Quaternion previewBaseRotation;
+        private float previewOrbitYaw;
+        private bool previewOrbiting;
+        private Vector2 prevOrbitPointer;
+
+        // Direct 3D assembly touch/mouse state (tap box, drag floating pieces, pull-to-detach placed pieces)
+        private int activeAssembleTouchId = -1;
+        private bool assemblePointerDown;
+        private int pendingDetachIndex = -1;
+        private Vector2 pendingDetachStartPos;
+
+        // Admire mode gesture state (works on both mobile touch AR and Editor mouse)
+        private bool admireDragging;
+        private bool admireMoved;
+        private bool admirePinching;
+        private Vector2 admireStartPointer;
+        private Vector2 admirePrevPointer;
+        private float admirePrevPinchDist;
+        private float admirePressTime;
+        private float lastAdmireTapTime = -10f;
+
+        private readonly PaperTransitionWipe paperWipe = new();
+        private readonly TollBoothAssemblyGame assemblyGame = new();
+        private readonly List<RaycastResult> uiRaycastHits = new();
+
         internal event Action<string> HintChanged;
+        internal event Action<bool> AdmireStateChanged;
+
+        internal bool IsAdmiring => step == Step.AdmireBooth;
+
         internal string Hint => step switch
         {
-            Step.TapMilo => "Chạm vào Milo để bắt đầu!",
-            Step.RevealBooth => "Trạm thu phí đang xuất hiện…",
-            _ => "Chạm vào trạm thu phí để hoàn thành!"
+            Step.TapMilo => "Chạm vào bạn Milo để chơi nhé!",
+            Step.PaperWipe => "Ú òa! Cùng xây trạm thu phí nào!",
+            Step.AssembleBooth => BuildAssembleHint(),
+            Step.AdmireBooth => "Hoan hô! Bé xây xong trạm rồi!",
+            _ => "Hoàn thành trạm thu phí!"
         };
+
+        private string BuildAssembleHint()
+        {
+            if (assemblyGame.ReleasedCount == 0)
+                return "Chạm hộp quà để lấy mảnh ghép nhé!";
+            if (assemblyGame.RemainingInBox > 0 && assemblyGame.PlacedCount >= assemblyGame.ReleasedCount)
+                return "Giỏi quá! Chạm hộp lấy mảnh tiếp!";
+            if (assemblyGame.RemainingInBox > 0)
+                return "Kéo mảnh vào chỗ phát sáng nhé!";
+            if (assemblyGame.PlacedCount == assemblyGame.TotalCount - 1)
+                return "Sắp xong rồi! Còn 1 mảnh nữa thôi!";
+            return "Cố lên bé ơi! Tiếp tục ghép nhé!";
+        }
 
         internal override void Prepare(Camera camera)
         {
+            activeCamera = camera;
             Stage = new GameObject(prefab.name).transform;
             Stage.SetParent(transform, false);
             Stage.gameObject.SetActive(false);
+
             var art = Instantiate(prefab, Stage, false);
             lightingRig = art.GetComponent<DioramaLighting>();
             scanner = GetComponentInParent<BookPageScanner>();
+            chapterAnimation = art.GetComponentInChildren<Animation>(true);
+
             var content = art.transform.Find("Page axes/Chapter1/AR_Content");
+            var props = content.Find("Props");
+            booksProp = props.Find("Books");
+            paperProp = props.Find("Paper_03") ?? props.Find("Paper_11") ?? props.Find("Paper_01");
             booth = content.Find("TramThuPhi");
             boothScale = booth.localScale;
+
             milo = art.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Milo");
-            miloSubjects = content.Find("Props").GetComponentsInChildren<Renderer>(true).Append(milo).ToArray();
+            miloSubjects = props.GetComponentsInChildren<Renderer>(true).Append(milo).ToArray();
             boothSubjects = booth.GetComponentsInChildren<Renderer>(true);
 
             miloTarget = new GameObject("Chạm Milo").AddComponent<BoxCollider>();
             miloTarget.transform.SetParent(Stage, false);
             miloTarget.gameObject.AddComponent<ChapterOneTap>().Tapped = TapMilo;
-            foreach (var mesh in booth.GetComponentsInChildren<MeshFilter>(true))
-                mesh.gameObject.AddComponent<MeshCollider>().sharedMesh = mesh.sharedMesh;
-            booth.gameObject.AddComponent<ChapterOneTap>().Tapped = TapBooth;
+
+            boothTarget = new GameObject("Chạm Trạm Thu Phí").AddComponent<BoxCollider>();
+            boothTarget.transform.SetParent(booth, false);
+            boothTarget.center = new Vector3(0f, 0.02f, 0.17f);
+            boothTarget.size = new Vector3(0.32f, 0.36f, 0.36f);
+            boothTarget.enabled = false;
+
+            assemblyGame.Initialize(content, booth, camera, ghostSlotMaterial, boxPrefab);
+            assemblyGame.PartReleased += OnAssemblyPartChanged;
+            assemblyGame.PartPlaced += OnAssemblyPartChanged;
+            assemblyGame.PartDetached += OnAssemblyPartChanged;
+            assemblyGame.AssemblyCompleted += OnAssemblyCompleted;
+
             booth.gameObject.SetActive(false);
             if (!camera.GetComponent<PhysicsRaycaster>())
                 camera.gameObject.AddComponent<PhysicsRaycaster>();
+            if (!EnhancedTouchSupport.enabled)
+                EnhancedTouchSupport.Enable();
         }
 
         internal override void FramePreview(Camera camera, Renderer page)
@@ -61,52 +138,486 @@ namespace RungChuongVang
             previewCamera = camera;
             BookPageScanner.FrameFromReader(camera, page, miloSubjects);
             miloView = camera.transform.position;
+            previewBaseRotation = camera.transform.rotation;
+
             Vector3 currentScale = booth.localScale;
             booth.localScale = boothScale;
             BookPageScanner.FrameFromReader(camera, page, boothSubjects);
-            boothView = camera.transform.position;
+            // Balanced vertical composition: top hint pill, centered booth + floating pieces, compact 3D box at bottom.
+            boothView = camera.transform.position - camera.transform.forward * 0.065f - camera.transform.up * 0.014f;
             booth.localScale = currentScale;
-            camera.transform.position = Vector3.Lerp(miloView, boothView, RevealProgress);
+
+            ApplyPreviewCamera();
         }
 
-        private float RevealProgress => Mathf.SmoothStep(0, 1, revealTime / RevealSeconds);
+        internal void OnTrackingLost()
+        {
+            if (step == Step.PaperWipe)
+            {
+                paperWipe.Cancel();
+                SwapToBooth();
+                FinishPaperWipe();
+            }
+            else if (step == Step.AssembleBooth)
+            {
+                ResetAssembleInput();
+                assemblyGame.CancelDrag();
+            }
+        }
 
         private void TapMilo()
         {
             if (step != Step.TapMilo || !scanner.IsTracking(this)) return;
-            step = Step.RevealBooth;
+            step = Step.PaperWipe;
             miloTarget.enabled = false;
-            foreach (var subject in miloSubjects)
-                subject.enabled = false;
-            lightingRig.ShowBooth();
-            booth.localScale = boothScale * .01f;
-            booth.gameObject.SetActive(true);
             HintChanged?.Invoke(Hint);
+
+            paperWipe.Begin(booksProp, paperProp, activeCamera, SwapToBooth, FinishPaperWipe);
+        }
+
+        private void SwapToBooth()
+        {
+            // Stop the Blender legacy clip so its curves never overwrite TramThuPhi parts during assembly.
+            if (chapterAnimation)
+            {
+                chapterAnimation.Stop();
+                chapterAnimation.enabled = false;
+            }
+            foreach (var subject in miloSubjects)
+                if (subject) subject.enabled = false;
+
+            lightingRig.ShowBooth();
+            booth.localScale = boothScale;
+            booth.gameObject.SetActive(true);
+            assemblyGame.StartGame();
+            ApplyPreviewCamera();
+        }
+
+        private void FinishPaperWipe()
+        {
+            if (step != Step.PaperWipe) return;
+            step = Step.AssembleBooth;
+            HintChanged?.Invoke(Hint);
+        }
+
+        private void OnAssemblyPartChanged(int index)
+        {
+            HintChanged?.Invoke(Hint);
+        }
+
+        private void OnAssemblyCompleted()
+        {
+            if (step != Step.AssembleBooth) return;
+            step = Step.AdmireBooth;
+            ResetAssembleInput();
+            if (boothTarget) boothTarget.enabled = true;
+            HintChanged?.Invoke(Hint);
+            AdmireStateChanged?.Invoke(true);
+        }
+
+        internal void ClaimReward()
+        {
+            if (step != Step.AdmireBooth) return;
+            step = Step.Complete;
+            admireDragging = false;
+            admirePinching = false;
+            if (boothTarget) boothTarget.enabled = false;
+            AdmireStateChanged?.Invoke(false);
+            CompleteMission();
         }
 
         internal override void Tick()
         {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+
             if (step == Step.TapMilo)
             {
                 Bounds body = milo.bounds;
                 miloTarget.transform.SetPositionAndRotation(body.center, Quaternion.identity);
-                miloTarget.size = body.size * (1.08f / Stage.lossyScale.x);
+                miloTarget.size = body.size * (1.08f / Mathf.Max(0.0001f, Stage.lossyScale.x));
                 return;
             }
-            if (step != Step.RevealBooth) return;
-            revealTime = Mathf.Min(RevealSeconds, revealTime + Mathf.Min(Time.unscaledDeltaTime, .1f));
-            booth.localScale = boothScale * Mathf.Lerp(.01f, 1f, RevealProgress);
-            if (previewCamera) previewCamera.transform.position = Vector3.Lerp(miloView, boothView, RevealProgress);
-            if (revealTime < RevealSeconds) return;
-            step = Step.TapBooth;
-            HintChanged?.Invoke(Hint);
+
+            if (step == Step.PaperWipe)
+            {
+                paperWipe.Tick(dt);
+                return;
+            }
+
+            if (step == Step.AssembleBooth)
+            {
+                TickAssembleInput();
+                TickPreviewOrbit();
+                assemblyGame.Tick(dt);
+                return;
+            }
+
+            if (step == Step.AdmireBooth)
+            {
+                TickAdmireGestures(dt);
+                assemblyGame.Tick(dt);
+            }
         }
 
-        private void TapBooth()
+        private void ResetAssembleInput()
         {
-            if (step != Step.TapBooth || !scanner.IsTracking(this)) return;
-            step = Step.Complete;
-            CompleteMission();
+            activeAssembleTouchId = -1;
+            assemblePointerDown = false;
+            pendingDetachIndex = -1;
+        }
+
+        private void TickAssembleInput()
+        {
+            if (!activeCamera) return;
+
+            // 1. Mobile Touch input
+            var touches = Touch.activeTouches;
+            if (touches.Count > 0)
+            {
+                if (activeAssembleTouchId < 0)
+                {
+                    var t = touches[0];
+                    if (t.phase == UnityEngine.InputSystem.TouchPhase.Began && !IsScreenPosOverUI(t.screenPosition))
+                    {
+                        activeAssembleTouchId = t.touchId;
+                        HandleAssemblePointerDown(t.screenPosition);
+                    }
+                }
+                else
+                {
+                    bool found = false;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        if (t.touchId != activeAssembleTouchId) continue;
+                        found = true;
+                        var phase = t.phase;
+                        if (phase == UnityEngine.InputSystem.TouchPhase.Moved ||
+                            phase == UnityEngine.InputSystem.TouchPhase.Stationary)
+                        {
+                            HandleAssemblePointerMove(t.screenPosition);
+                        }
+                        else if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                                 phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                        {
+                            HandleAssemblePointerUp(t.screenPosition, phase == UnityEngine.InputSystem.TouchPhase.Ended);
+                            activeAssembleTouchId = -1;
+                        }
+                        break;
+                    }
+                    if (!found)
+                    {
+                        HandleAssemblePointerUp(pendingDetachStartPos, false);
+                        activeAssembleTouchId = -1;
+                    }
+                }
+                return;
+            }
+
+            // 2. Desktop / Unity Editor Mouse input
+            var mouse = Mouse.current;
+            if (mouse == null)
+            {
+                if (assemblePointerDown) HandleAssemblePointerUp(pendingDetachStartPos, false);
+                return;
+            }
+
+            Vector2 pos = mouse.position.ReadValue();
+            if (mouse.leftButton.wasPressedThisFrame && !IsScreenPosOverUI(pos))
+            {
+                HandleAssemblePointerDown(pos);
+            }
+            else if (assemblePointerDown && mouse.leftButton.isPressed)
+            {
+                HandleAssemblePointerMove(pos);
+            }
+            else if (assemblePointerDown && !mouse.leftButton.isPressed)
+            {
+                HandleAssemblePointerUp(pos, true);
+            }
+        }
+
+        private void HandleAssemblePointerDown(Vector2 screenPos)
+        {
+            Ray ray = activeCamera.ScreenPointToRay(screenPos);
+
+            // 1. Grab any floating piece immediately (always prioritized over placed pieces!).
+            int hitPart = assemblyGame.RaycastPart(ray, screenPos, out bool isPlaced);
+            if (hitPart >= 0 && !isPlaced)
+            {
+                assemblePointerDown = true;
+                pendingDetachStartPos = screenPos;
+                pendingDetachIndex = -1;
+                assemblyGame.BeginDrag(hitPart, screenPos);
+                return;
+            }
+
+            // 2. Tap the 3D AR box to pop out the next single piece (prioritized over placed pieces behind it).
+            if (assemblyGame.RaycastBox(ray))
+            {
+                assemblyGame.TapBox();
+                return;
+            }
+
+            // 3. Pull an already-placed piece to detach it.
+            if (hitPart >= 0 && isPlaced)
+            {
+                assemblePointerDown = true;
+                pendingDetachStartPos = screenPos;
+                pendingDetachIndex = hitPart;
+            }
+        }
+
+        private void HandleAssemblePointerMove(Vector2 screenPos)
+        {
+            if (pendingDetachIndex >= 0)
+            {
+                // Slightly firmer pull threshold so kids don't accidentally detach placed parts on light brushes.
+                float pullThreshold = Screen.dpi > 0f ? Mathf.Max(22f, Screen.dpi * 0.14f) : 22f;
+                if (Vector2.Distance(screenPos, pendingDetachStartPos) >= pullThreshold)
+                {
+                    int detachIdx = pendingDetachIndex;
+                    pendingDetachIndex = -1;
+                    assemblyGame.BeginDrag(detachIdx, screenPos);
+                }
+                return;
+            }
+
+            if (assemblyGame.IsDragging)
+                assemblyGame.UpdateDrag(screenPos);
+        }
+
+        private void HandleAssemblePointerUp(Vector2 screenPos, bool completed)
+        {
+            assemblePointerDown = false;
+            pendingDetachIndex = -1;
+            if (!assemblyGame.IsDragging) return;
+
+            if (completed) assemblyGame.EndDrag(screenPos);
+            else assemblyGame.CancelDrag();
+        }
+
+        private void TickAdmireGestures(float dt)
+        {
+            // 1. Mobile Multi-Touch (2-finger pinch to zoom, 1-finger drag to rotate, tap / double-tap)
+            var touches = Touch.activeTouches;
+            if (touches.Count >= 2)
+            {
+                admireDragging = false;
+                var t0 = touches[0];
+                var t1 = touches[1];
+                if (IsScreenPosOverUI(t0.screenPosition) || IsScreenPosOverUI(t1.screenPosition))
+                {
+                    admirePinching = false;
+                    return;
+                }
+
+                float dist = Vector2.Distance(t0.screenPosition, t1.screenPosition);
+                if (!admirePinching)
+                {
+                    admirePinching = true;
+                    admirePrevPinchDist = Mathf.Max(1f, dist);
+                }
+                else if (admirePrevPinchDist > 1f && dist > 1f)
+                {
+                    assemblyGame.ZoomAdmireByFactor(dist / admirePrevPinchDist);
+                    admirePrevPinchDist = dist;
+                }
+                return;
+            }
+
+            if (admirePinching)
+            {
+                admirePinching = false;
+                if (touches.Count == 1 && !IsScreenPosOverUI(touches[0].screenPosition))
+                {
+                    admireDragging = true;
+                    admireMoved = true;
+                    admirePrevPointer = touches[0].screenPosition;
+                }
+                else
+                {
+                    admireDragging = false;
+                }
+                return;
+            }
+
+            if (touches.Count == 1)
+            {
+                var t = touches[0];
+                var phase = t.phase;
+                if (phase == UnityEngine.InputSystem.TouchPhase.Began)
+                {
+                    if (!IsScreenPosOverUI(t.screenPosition))
+                    {
+                        admireDragging = true;
+                        admireMoved = false;
+                        admireStartPointer = admirePrevPointer = t.screenPosition;
+                        admirePressTime = Time.unscaledTime;
+                    }
+                }
+                else if (admireDragging && (phase == UnityEngine.InputSystem.TouchPhase.Moved ||
+                                            phase == UnityEngine.InputSystem.TouchPhase.Stationary))
+                {
+                    HandleAdmireDragMove(t.screenPosition, dt);
+                }
+                else if (admireDragging && (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                                            phase == UnityEngine.InputSystem.TouchPhase.Canceled))
+                {
+                    HandleAdmireRelease(t.screenPosition, phase == UnityEngine.InputSystem.TouchPhase.Ended);
+                }
+                return;
+            }
+
+            // 2. Desktop / Unity Editor Mouse (left/right drag to rotate, scroll wheel to zoom, click / double-click)
+            var mouse = Mouse.current;
+            if (mouse == null)
+            {
+                admireDragging = false;
+                return;
+            }
+
+            Vector2 pos = mouse.position.ReadValue();
+            float scrollY = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scrollY) > 0.01f && !IsScreenPosOverUI(pos))
+            {
+                float factor = 1f + Mathf.Clamp(scrollY * 0.0014f, -0.25f, 0.25f);
+                assemblyGame.ZoomAdmireByFactor(factor);
+            }
+
+            bool pressedThisFrame = mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame;
+            bool isHeld = mouse.leftButton.isPressed || mouse.rightButton.isPressed;
+
+            if (pressedThisFrame && !IsScreenPosOverUI(pos))
+            {
+                admireDragging = true;
+                admireMoved = false;
+                admireStartPointer = admirePrevPointer = pos;
+                admirePressTime = Time.unscaledTime;
+            }
+            else if (admireDragging && isHeld)
+            {
+                HandleAdmireDragMove(pos, dt);
+            }
+            else if (admireDragging && !isHeld)
+            {
+                HandleAdmireRelease(pos, true);
+            }
+        }
+
+        private void HandleAdmireDragMove(Vector2 pos, float dt)
+        {
+            Vector2 delta = pos - admirePrevPointer;
+            admirePrevPointer = pos;
+            float dragThreshold = Screen.dpi > 0f ? Mathf.Max(12f, Screen.dpi * 0.08f) : 12f;
+            if (!admireMoved && Vector2.Distance(pos, admireStartPointer) > dragThreshold)
+                admireMoved = true;
+
+            if (admireMoved && Mathf.Abs(delta.x) > 0.01f)
+            {
+                float minScreen = Mathf.Max(300f, Mathf.Min(Screen.width, Screen.height));
+                float yawDelta = (delta.x / minScreen) * 260f;
+                assemblyGame.RotateAdmire(yawDelta, dt);
+            }
+        }
+
+        private void HandleAdmireRelease(Vector2 pos, bool completed)
+        {
+            admireDragging = false;
+            if (!completed || admireMoved || Time.unscaledTime - admirePressTime > 0.35f) return;
+
+            if (activeCamera && boothTarget && boothTarget.enabled)
+            {
+                Ray ray = activeCamera.ScreenPointToRay(pos);
+                if (boothTarget.Raycast(ray, out _, 10f))
+                {
+                    float now = Time.unscaledTime;
+                    if (now - lastAdmireTapTime < 0.34f)
+                    {
+                        lastAdmireTapTime = -10f;
+                        assemblyGame.ResetAdmireView();
+                    }
+                    else
+                    {
+                        lastAdmireTapTime = now;
+                        assemblyGame.CelebrateTap();
+                    }
+                }
+            }
+        }
+
+        private bool IsScreenPosOverUI(Vector2 screenPos)
+        {
+            if (!EventSystem.current) return false;
+            var pointer = new PointerEventData(EventSystem.current) { position = screenPos };
+            uiRaycastHits.Clear();
+            EventSystem.current.RaycastAll(pointer, uiRaycastHits);
+            for (int i = 0; i < uiRaycastHits.Count; i++)
+                if (uiRaycastHits[i].module is GraphicRaycaster)
+                    return true;
+            return false;
+        }
+
+        private void ApplyPreviewCamera()
+        {
+            if (!previewCamera) return;
+            bool showBooth = step >= Step.AssembleBooth || (step == Step.PaperWipe && booth && booth.gameObject.activeSelf);
+            if (!showBooth)
+            {
+                previewCamera.transform.SetPositionAndRotation(miloView, previewBaseRotation);
+                return;
+            }
+
+            Quaternion yaw = Quaternion.Euler(0f, previewOrbitYaw, 0f);
+            Vector3 pivot = new Vector3(0f, 0.05f, 0f);
+            previewCamera.transform.SetPositionAndRotation(
+                pivot + yaw * (boothView - pivot),
+                yaw * previewBaseRotation);
+        }
+
+        private void TickPreviewOrbit()
+        {
+            // In Editor Preview mode only, allow right-click (or empty-space left-drag) to inspect all 4 sides.
+            if (!previewCamera || assemblyGame.IsDragging || assemblePointerDown)
+            {
+                previewOrbiting = false;
+                return;
+            }
+
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+
+            Vector2 pos = mouse.position.ReadValue();
+            bool rightPressed = mouse.rightButton.wasPressedThisFrame;
+            bool leftPressed = mouse.leftButton.wasPressedThisFrame && !IsScreenPosOverUI(pos);
+
+            if (rightPressed || leftPressed)
+            {
+                previewOrbiting = true;
+                prevOrbitPointer = pos;
+            }
+            else if (previewOrbiting && !mouse.rightButton.isPressed && !mouse.leftButton.isPressed)
+            {
+                previewOrbiting = false;
+            }
+
+            if (previewOrbiting)
+            {
+                Vector2 delta = pos - prevOrbitPointer;
+                prevOrbitPointer = pos;
+                previewOrbitYaw = Mathf.Repeat(previewOrbitYaw + delta.x * 0.35f + 180f, 360f) - 180f;
+                ApplyPreviewCamera();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            paperWipe.Dispose();
+            assemblyGame.PartReleased -= OnAssemblyPartChanged;
+            assemblyGame.PartPlaced -= OnAssemblyPartChanged;
+            assemblyGame.PartDetached -= OnAssemblyPartChanged;
+            assemblyGame.AssemblyCompleted -= OnAssemblyCompleted;
+            assemblyGame.Dispose();
         }
     }
 }

@@ -424,6 +424,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RungChuongVang.DioramaPageContent
   prefab: {fileID: 4000943504284482595, guid: 070a00748aab62641bef985778ce49af, type: 3}
+  ghostSlotMaterial: {fileID: 2100000, guid: b16762ff1a2118e43adcb082bbd8a69a, type: 2}
 --- !u!1 &3737488590411920586
 GameObject:
   m_ObjectHideFlags: 0

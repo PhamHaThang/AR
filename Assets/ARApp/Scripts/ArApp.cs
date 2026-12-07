@@ -275,6 +275,7 @@ namespace RungChuongVang
             }
             UpdateEntrance();
             UpdateTabChange();
+            UpdateTollBoothRewardMotion();
         }
 
         private void UpdateSafeArea()

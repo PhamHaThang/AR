@@ -815,8 +815,8 @@ namespace RungChuongVang
             }
             AddBack(screen);
             scanGuide = Shape(root, "Hướng dẫn nhận diện", new Rect(77, 64, 309, 48),
-                new Color(0, 0, 0, .65f), 24).rectTransform;
-            messages[screen] = Label(scanGuide, "Trạng thái AR", new Rect(7, 0, 295, 48), "", 16, Color.white);
+                new Color32(31, 26, 20, 204), 24, new Color32(255, 248, 234, 56), 1.5f).rectTransform;
+            messages[screen] = Label(scanGuide, "Trạng thái AR", new Rect(10, 0, 289, 48), "", 16, Cream, bold: true);
             TextButton(ScreenId.StickerPrize, "sticker-ok", "OK", () => Open(ScreenId.Stickers, true));
             AddBack(ScreenId.StickerPrize);
         }
@@ -885,24 +885,40 @@ namespace RungChuongVang
 
         private void OnPageVisibilityChanged(BookPageContent page)
         {
-            if (guidedDiorama) guidedDiorama.HintChanged -= ShowChapterHint;
+            if (guidedDiorama)
+            {
+                guidedDiorama.HintChanged -= ShowChapterHint;
+                guidedDiorama.AdmireStateChanged -= ShowRewardBanner;
+                if (page == null) guidedDiorama.OnTrackingLost();
+            }
             guidedDiorama = page as DioramaPageContent;
             bool visible = page != null;
             scanOverlay.gameObject.SetActive(!visible);
             scanGuide.gameObject.SetActive(!visible);
-            if (!visible) ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
+            if (!visible)
+            {
+                ShowRewardBanner(false);
+                ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
+            }
             if (guidedDiorama)
             {
                 guidedDiorama.HintChanged += ShowChapterHint;
+                guidedDiorama.AdmireStateChanged += ShowRewardBanner;
                 scanGuide.gameObject.SetActive(true);
                 ShowChapterHint(guidedDiorama.Hint);
+                ShowRewardBanner(guidedDiorama.IsAdmiring);
             }
         }
 
         private void StopCamera()
         {
-            if (guidedDiorama) guidedDiorama.HintChanged -= ShowChapterHint;
+            if (guidedDiorama)
+            {
+                guidedDiorama.HintChanged -= ShowChapterHint;
+                guidedDiorama.AdmireStateChanged -= ShowRewardBanner;
+            }
             guidedDiorama = null;
+            ShowRewardBanner(false);
             if (scanStart != null)
             {
                 StopCoroutine(scanStart);
