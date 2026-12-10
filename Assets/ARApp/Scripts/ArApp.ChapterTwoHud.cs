@@ -387,7 +387,7 @@ namespace RungChuongVang
             guideText.alignment = TextAnchor.MiddleCenter;
             guideText.horizontalOverflow = HorizontalWrapMode.Overflow;
             guideText.verticalOverflow = VerticalWrapMode.Overflow;
-            guideText.text = "Kéo trái / phải để lái xe ăn chữ!";
+            guideText.text = "Kéo trái / phải lái xe ăn chữ J và số!";
             guideText.raycastTarget = false;
 
             dragGuideRoot.gameObject.SetActive(false);
