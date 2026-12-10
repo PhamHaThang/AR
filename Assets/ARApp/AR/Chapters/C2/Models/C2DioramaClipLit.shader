@@ -8,15 +8,25 @@ Shader "ARApp/Chapter2/DioramaClipLit"
         _SunTint ("Lit Sun Tint", Color) = (1.0, 0.99, 0.95, 1)
         _TopColor ("Top Moss / Crown Color", Color) = (0.59, 0.77, 0.29, 1)
         _TopStrength ("Top Blend Strength", Range(0, 1)) = 0
+        _TopSoftness ("Top Blend Softness (0=crisp, 1=soft)", Range(0, 1)) = 0
         _GrassTipGrad ("Grass UV2 Tip Gradient", Range(0, 1)) = 0
+        _AmbientFloor ("Blender World Sky Floor", Range(0, 1)) = 0
+        _CelSoftness ("Cel Ramp Width", Range(0.05, 0.9)) = 0.30
         _Desaturate ("Doldrums Desaturation", Range(0, 1)) = 0
+        _DoldrumsTint ("Doldrums Color Tint", Color) = (0.72, 0.78, 0.85, 1)
+        _FloraHide ("Hide Grass/Flowers in Doldrums", Range(0, 1)) = 0
         _FogColor ("Cel Haze Color", Color) = (0.718, 0.817, 1.0, 1)
-        _FogAmount ("Cel Haze Strength", Range(0, 1)) = 0.28
+        _FogNear ("Cel Haze Near Floor", Range(0, 1)) = 0.0
+        _FogAmount ("Cel Haze Far Strength", Range(0, 1)) = 0.28
+        _RimColor ("Storybook Rim Light Color", Color) = (1, 0.98, 0.90, 1)
+        _RimStrength ("Rim Light Strength", Range(-1.5, 1.5)) = 0.0
+        _RimPower ("Rim Light Power", Range(1, 6)) = 2.8
         _UseClip ("Clip To Page Bounds", Float) = 1
         _ClipCenter ("Clip Center", Vector) = (0, 0, 0, 0)
         _ClipRight ("Clip Right", Vector) = (1, 0, 0, 0)
         _ClipForward ("Clip Forward", Vector) = (0, 0, 1, 0)
         _ClipHalfSize ("Clip Half Size (X, Z, FarFade, EdgeFade)", Vector) = (0.109, 0.1335, 0.045, 0.008)
+        [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull Mode", Float) = 2
     }
 
     SubShader
@@ -33,7 +43,7 @@ Shader "ARApp/Chapter2/DioramaClipLit"
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
 
-            Cull Back
+            Cull [_Cull]
             ZWrite On
             ZTest LEqual
 
@@ -58,10 +68,19 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                 half4 _SunTint;
                 half4 _TopColor;
                 half _TopStrength;
+                half _TopSoftness;
                 half _GrassTipGrad;
+                half _AmbientFloor;
+                half _CelSoftness;
                 half _Desaturate;
+                half4 _DoldrumsTint;
+                half _FloraHide;
                 half4 _FogColor;
+                half _FogNear;
                 half _FogAmount;
+                half4 _RimColor;
+                half _RimStrength;
+                half _RimPower;
                 half _UseClip;
                 float4 _ClipCenter;
                 float4 _ClipRight;
@@ -89,18 +108,26 @@ Shader "ARApp/Chapter2/DioramaClipLit"
             Varyings Vert(Attributes v)
             {
                 Varyings o;
-                VertexPositionInputs posInputs = GetVertexPositionInputs(v.positionOS.xyz);
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                if (_FloraHide > 0.001h)
+                {
+                    float3 pageUp = normalize(cross(_ClipForward.xyz, _ClipRight.xyz));
+                    posWS -= pageUp * (_FloraHide * 0.013);
+                }
                 VertexNormalInputs normInputs = GetVertexNormalInputs(v.normalOS);
-                o.positionCS = posInputs.positionCS;
-                o.worldPos = posInputs.positionWS;
+                o.positionCS = TransformWorldToHClip(posWS);
+                o.worldPos = posWS;
                 o.normalWS = normalize(normInputs.normalWS);
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.uv2 = v.uv2;
                 return o;
             }
 
-            half4 Frag(Varyings i) : SV_Target
+            half4 Frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target
             {
+                if (_FloraHide > 0.96h)
+                    clip(-1.0h);
+
                 float3 rel = i.worldPos - _ClipCenter.xyz;
                 float px = dot(rel, _ClipRight.xyz);
                 float pz = dot(rel, _ClipForward.xyz);
@@ -111,32 +138,39 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                     clip(_ClipHalfSize.y - abs(pz));
                 }
 
-                half3 N = normalize(i.normalWS);
+                half3 N = normalize(isFrontFace ? i.normalWS : -i.normalWS);
                 half3 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb;
 
                 // Exact Blender Road_GrassBlade UV2.y gradient: darker lush base (0.84) -> sunlit tip (1.18)
+                // Fades out in Vùng Đờ Đẫn (_Desaturate -> 1) so grass blends smoothly into the olive-grey ground
                 if (_GrassTipGrad > 0.5h)
                 {
-                    albedo *= lerp(0.84h, 1.18h, saturate(i.uv2.y));
+                    half tipBoost = lerp(0.84h, 1.18h, saturate(i.uv2.y));
+                    albedo *= lerp(tipBoost, 1.0h, _Desaturate * 0.85h);
                 }
 
-                // Exact Blender Prop_Rock mossy top & Prop_Bush sunlit crown (Normal.Y > 0.55)
+                // Exact Blender top moss / crown blend: soft wrap (0.15..0.90) for CayXoan, crisp (0.42..0.62) for Rocks/Bushes
                 if (_TopStrength > 0.01h)
                 {
-                    half topMask = smoothstep(0.42h, 0.62h, N.y);
+                    half lo = lerp(0.42h, 0.15h, _TopSoftness);
+                    half hi = lerp(0.62h, 0.90h, _TopSoftness);
+                    half topMask = smoothstep(lo, hi, N.y);
                     albedo = lerp(albedo, _TopColor.rgb, topMask * _TopStrength);
                 }
 
-                // Vùng Đờ Đẫn (Doldrums) sleepy cool-grey desaturation -> Rừng Xanh pure Blender vibrant colors
+                // Vùng Đờ Đẫn (Chuong2_CayXoan.blend) misty olive-sage palette -> Rừng Xanh (Chuong2.blend) vibrant colors
+                // Gentle painterly contrast stretch matches Blender's Road_Grass Map Range -> Color Ramp.001 mottling!
                 if (_Desaturate > 0.001h)
                 {
                     half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
-                    half3 dreary = half3(lum * 0.72h, lum * 0.78h, lum * 0.85h);
+                    half painterlyLum = saturate((lum - 0.16h) * 1.45h + 0.16h);
+                    half3 dreary = painterlyLum * _DoldrumsTint.rgb;
                     albedo = lerp(albedo, dreary, _Desaturate);
                 }
 
                 // Exact Blender EEVEE Cel Shading:
-                // Diffuse -> ShaderToRGB -> ColorRamp(0.0 .. 0.33) with real URP soft shadows & ZERO hotspot blow-out!
+                // (Road_Sun Diffuse + World Sky ambient floor) -> ShaderToRGB -> ColorRamp(0.02 .. _CelSoftness)
+                half celEnd = max(0.06h, _CelSoftness);
                 half litFactor = 0.0h;
                 uint addCount = (uint)GetAdditionalLightsCount();
                 if (addCount > 0)
@@ -146,7 +180,8 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                         Light lamp = GetAdditionalLight(idx, i.worldPos, half4(1, 1, 1, 1));
                         half inRange = step(0.001h, lamp.distanceAttenuation);
                         half ndotl = saturate(dot(N, lamp.direction));
-                        half band = smoothstep(0.02h, 0.28h, ndotl * lamp.shadowAttenuation) * inRange;
+                        half illum = ndotl * lamp.shadowAttenuation + _AmbientFloor * (0.45h + 0.55h * saturate(N.y * 0.5h + 0.5h));
+                        half band = smoothstep(0.02h, celEnd, illum) * inRange;
                         litFactor = max(litFactor, band);
                     }
                 }
@@ -155,7 +190,8 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                     float4 shadowCoord = TransformWorldToShadowCoord(i.worldPos);
                     Light mainLight = GetMainLight(shadowCoord);
                     half ndotl = saturate(dot(N, mainLight.direction));
-                    litFactor = smoothstep(0.02h, 0.28h, ndotl * mainLight.shadowAttenuation);
+                    half illum = ndotl * mainLight.shadowAttenuation + _AmbientFloor * (0.45h + 0.55h * saturate(N.y * 0.5h + 0.5h));
+                    litFactor = smoothstep(0.02h, celEnd, illum);
                 }
 
                 // Exact Blender Mix(Multiply _ShadowTint) -> Mix(litAlbedo, litFactor)
@@ -163,10 +199,27 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                 half3 litCol = albedo * _SunTint.rgb;
                 half3 col = lerp(shadowCol, litCol, litFactor);
 
-                // Exact Blender Cel_Haze: soft dreamy sky-blue atmospheric perspective at the far edge of the page
-                float farStart = _ClipHalfSize.y - max(0.005, _ClipHalfSize.z);
-                float farMist = smoothstep(farStart, _ClipHalfSize.y, pz) * _FogAmount;
-                col = lerp(col, _FogColor.rgb, farMist);
+                // Storybook Fresnel rim highlight: positive glow OR subtle dark silhouette edge (negative _RimStrength)
+                // so 3D letters pop crisply even on bright sunlit roads!
+                if (abs(_RimStrength) > 0.005h)
+                {
+                    half3 V = normalize(GetWorldSpaceViewDir(i.worldPos));
+                    half fresnel = pow(1.0h - saturate(dot(N, V)), max(1.0h, _RimPower));
+                    if (_RimStrength > 0.0h)
+                    {
+                        half upMask = saturate(N.y * 0.45h + 0.65h);
+                        col += _RimColor.rgb * (fresnel * upMask * _RimStrength);
+                    }
+                    else
+                    {
+                        col = lerp(col, col * _RimColor.rgb, saturate(fresnel * (-_RimStrength)));
+                    }
+                }
+
+                // Balanced perspective atmospheric haze: razor-clear foreground/midground, natural smooth mist near horizon
+                float depthT = saturate((pz + _ClipHalfSize.y) / max(0.005, _ClipHalfSize.y * 2.0));
+                float hazeFactor = lerp(_FogNear, _FogAmount, pow(depthT, 1.85));
+                col = lerp(col, _FogColor.rgb, saturate(hazeFactor));
 
                 return half4(col, 1.0h);
             }
@@ -181,7 +234,7 @@ Shader "ARApp/Chapter2/DioramaClipLit"
             ZWrite On
             ZTest LEqual
             ColorMask 0
-            Cull Back
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma vertex ShadowVert
@@ -201,10 +254,19 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                 half4 _SunTint;
                 half4 _TopColor;
                 half _TopStrength;
+                half _TopSoftness;
                 half _GrassTipGrad;
+                half _AmbientFloor;
+                half _CelSoftness;
                 half _Desaturate;
+                half4 _DoldrumsTint;
+                half _FloraHide;
                 half4 _FogColor;
+                half _FogNear;
                 half _FogAmount;
+                half4 _RimColor;
+                half _RimStrength;
+                half _RimPower;
                 half _UseClip;
                 float4 _ClipCenter;
                 float4 _ClipRight;
@@ -247,6 +309,8 @@ Shader "ARApp/Chapter2/DioramaClipLit"
 
             half4 ShadowFrag(Varyings i) : SV_Target
             {
+                if (_FloraHide > 0.96h)
+                    clip(-1.0h);
                 if (_UseClip > 0.5h)
                 {
                     float3 rel = i.worldPos - _ClipCenter.xyz;
@@ -267,7 +331,7 @@ Shader "ARApp/Chapter2/DioramaClipLit"
 
             ZWrite On
             ColorMask R
-            Cull Back
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma vertex DepthVert
@@ -282,10 +346,19 @@ Shader "ARApp/Chapter2/DioramaClipLit"
                 half4 _SunTint;
                 half4 _TopColor;
                 half _TopStrength;
+                half _TopSoftness;
                 half _GrassTipGrad;
+                half _AmbientFloor;
+                half _CelSoftness;
                 half _Desaturate;
+                half4 _DoldrumsTint;
+                half _FloraHide;
                 half4 _FogColor;
+                half _FogNear;
                 half _FogAmount;
+                half4 _RimColor;
+                half _RimStrength;
+                half _RimPower;
                 half _UseClip;
                 float4 _ClipCenter;
                 float4 _ClipRight;
@@ -299,13 +372,21 @@ Shader "ARApp/Chapter2/DioramaClipLit"
             Varyings DepthVert(Attributes v)
             {
                 Varyings o;
-                o.worldPos = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.worldPos);
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                if (_FloraHide > 0.001h)
+                {
+                    float3 pageUp = normalize(cross(_ClipForward.xyz, _ClipRight.xyz));
+                    posWS -= pageUp * (_FloraHide * 0.013);
+                }
+                o.worldPos = posWS;
+                o.positionCS = TransformWorldToHClip(posWS);
                 return o;
             }
 
             half4 DepthFrag(Varyings i) : SV_Target
             {
+                if (_FloraHide > 0.96h)
+                    clip(-1.0h);
                 if (_UseClip > 0.5h)
                 {
                     float3 rel = i.worldPos - _ClipCenter.xyz;

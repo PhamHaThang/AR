@@ -135,6 +135,7 @@ GameObject:
   - component: {fileID: 4244932475816116602}
   - component: {fileID: 6802296930570701830}
   - component: {fileID: 6431856280088858806}
+  - component: {fileID: 7697344417891374191}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -347,6 +348,50 @@ MonoBehaviour:
     m_SingletonActionBindings: []
     m_Flags: 0
     m_Priority: 0
+--- !u!114 &7697344417891374191
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2633022272515574868}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a79441f348de89743a2939f4d699eac1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalCameraData
+  m_RenderShadows: 1
+  m_RequiresDepthTextureOption: 2
+  m_RequiresOpaqueTextureOption: 2
+  m_CameraType: 0
+  m_Cameras: []
+  m_RendererIndex: -1
+  m_VolumeLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_VolumeTrigger: {fileID: 0}
+  m_VolumeFrameworkUpdateModeOption: 2
+  m_RenderPostProcessing: 1
+  m_Antialiasing: 0
+  m_AntialiasingQuality: 2
+  m_StopNaN: 0
+  m_Dithering: 0
+  m_ClearDepth: 1
+  m_AllowXRRendering: 1
+  m_AllowHDROutput: 1
+  m_UseScreenCoordOverride: 0
+  m_ScreenSizeOverride: {x: 0, y: 0, z: 0, w: 0}
+  m_ScreenCoordScaleBias: {x: 0, y: 0, z: 0, w: 0}
+  m_RequiresDepthTexture: 0
+  m_RequiresColorTexture: 0
+  m_TaaSettings:
+    m_Quality: 3
+    m_FrameInfluence: 0.1
+    m_JitterScale: 1
+    m_MipBias: 0
+    m_VarianceClampScale: 0.9
+    m_ContrastAdaptiveSharpening: 0
+  m_Version: 2
 --- !u!1 &2848744071331370180
 GameObject:
   m_ObjectHideFlags: 0
@@ -543,12 +588,15 @@ MonoBehaviour:
   carModelAsset: {fileID: 919132149155446097, guid: 6d18ad000bb42404fb435c5bc58c595b, type: 3}
   roadModelAsset: {fileID: 919132149155446097, guid: 5ef7c58f40e990c4c8536620ef9f78dc, type: 3}
   propsModelAsset: {fileID: 919132149155446097, guid: db090b912b0a923428c79f6372de2ae8, type: 3}
+  doldrumsTreesAsset: {fileID: 919132149155446097, guid: 074f8c82f3034d84aafc03db6c2a0083, type: 3}
   lettersModelAsset: {fileID: 919132149155446097, guid: c44d1f2f91f6a3f49954cae1d6313a72, type: 3}
+  pineGhibliDiffuse: {fileID: 2800000, guid: e5623e10f4834ef4a86b8f5c80d8c7bd, type: 3}
   dioramaClipShader: {fileID: 4800000, guid: 81f6199f4c353a0419b10dbfa6e7e66d, type: 3}
   transparentUnlitShader: {fileID: 4800000, guid: 015a1bda5a3aa584fa41c1d55abf9eff, type: 3}
+  postProcessProfile: {fileID: 11400000, guid: 4b32dcc7766e98a48b426217689ed444, type: 2}
   maxThinkingLevel: 10
-  baseSpeed: 4
-  maxSpeed: 5.8
+  baseSpeed: 3.5
+  maxSpeed: 6.5
 --- !u!1 &9181697999127529465
 GameObject:
   m_ObjectHideFlags: 0

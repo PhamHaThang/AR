@@ -3,7 +3,7 @@ Shader "ARApp/Chapter2/TransparentUnlit"
     Properties
     {
         _BaseMap ("Base Map", 2D) = "white" {}
-        _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        [HDR] _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
     }
 
     SubShader
@@ -44,12 +44,14 @@ Shader "ARApp/Chapter2/TransparentUnlit"
             {
                 float4 positionOS : POSITION;
                 float2 uv : TEXCOORD0;
+                half4 color : COLOR;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                half4 color : COLOR;
             };
 
             Varyings Vert(Attributes v)
@@ -57,13 +59,14 @@ Shader "ARApp/Chapter2/TransparentUnlit"
                 Varyings o;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
+                o.color = v.color;
                 return o;
             }
 
             half4 Frag(Varyings i) : SV_Target
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
-                return tex * _BaseColor;
+                return tex * _BaseColor * i.color;
             }
             ENDHLSL
         }
