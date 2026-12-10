@@ -81,19 +81,39 @@ namespace RungChuongVang
                     ? () => FinishOnboarding(false) : () => Open(page.next);
                 TextButton(page.screen, page.advanceId, "Tiếp tục", advance);
 
-                // Redesigned tactile storybook pill button for "Bỏ qua" across all 3 onboarding screens:
-                // Warm cream capsule + delicate sage border + 3px 3D bevel + bold olive label & chevron,
-                // using FigmaTextButton for silky physical press-down feedback!
-                var oldSkipText = GetGraphic<Text>(page.screen, page.skipId);
-                if (oldSkipText != null)
-                    oldSkipText.gameObject.SetActive(false);
+                // Keep original green "Bỏ qua" text on an airy, borderless-feel translucent frosted-white capsule
+                // (no heavy 3D bevel, no chevron) so the green text stays crisp across blue, pink, and lime screens.
+                var skipText = GetGraphic<Text>(page.screen, page.skipId);
+                UiShape skipGlass = null;
+                if (skipText != null)
+                {
+                    skipText.color = new Color32(82, 108, 28, 255); // Original DeepGreen family, slightly richer for crisp legibility
+                    skipText.fontSize = 15;
+                    skipText.alignment = TextAnchor.MiddleCenter;
+                    var skipRt = skipText.rectTransform;
+                    skipRt.sizeDelta = new Vector2(74, 30);
+                    skipRt.anchoredPosition = new Vector2(347, -74);
 
-                RectTransform skipVisual = Place(Root(page.screen), "Nút bỏ qua", new Rect(286, 56, 100, 39));
-                Shape(skipVisual, "Bóng", new Rect(0, 3, 100, 36), new Color32(182, 208, 126, 255), 18);
-                Shape(skipVisual, "Mặt nút", new Rect(0, 0, 100, 36), new Color32(255, 251, 241, 255),
-                    18, new Color32(184, 216, 114, 255), 2f);
-                Label(skipVisual, "Nhãn", new Rect(0, -1, 100, 36), "Bỏ qua  ›", 14, DeepGreen, heading: true);
-                TextButton(skipVisual, "Bỏ qua", () => FinishOnboarding(true));
+                    // Clean flat frosted-white backdrop right behind the green text (no 3D shadow/bevel)
+                    skipGlass = Shape((RectTransform)skipRt.parent, "Nền kính bỏ qua",
+                        new Rect(310, 59, 74, 30),
+                        new Color(1f, 1f, 1f, 0.80f), 15f,
+                        new Color(1f, 1f, 1f, 0.95f), 1.2f);
+                    skipGlass.rectTransform.SetSiblingIndex(skipRt.GetSiblingIndex());
+                    skipGlass.rectTransform.anchorMin = skipRt.anchorMin;
+                    skipGlass.rectTransform.anchorMax = skipRt.anchorMax;
+                    skipGlass.rectTransform.anchoredPosition = skipRt.anchoredPosition;
+                }
+
+                var skip = Hit(page.screen, "Bỏ qua", 306, 50, 82, 48, () => FinishOnboarding(true));
+                skip.GetComponent<ControlFeedback>().enabled = false;
+                skip.targetGraphic = skipGlass != null ? (Graphic)skipGlass : skipText;
+                var colors = skip.colors;
+                colors.highlightedColor = colors.selectedColor = new Color32(236, 244, 224, 255);
+                colors.pressedColor = new Color32(215, 230, 194, 255);
+                colors.fadeDuration = 0.09f;
+                skip.colors = colors;
+                skip.transition = Selectable.Transition.ColorTint;
             }
 
             TextButton(ScreenId.Welcome, "welcome-create", "Tạo tài khoản", () => Open(ScreenId.Register));
@@ -125,6 +145,7 @@ namespace RungChuongVang
                     if (authErrorField != null && AuthError(authErrorField) == null)
                         ClearAuthError();
                 });
+            BindAuthMascots();
 
             setupName = Field(ScreenId.Name, "3249:10835", "Nhập tên của bé", 16,
                 InputField.ContentType.Standard, 26);
@@ -371,6 +392,10 @@ namespace RungChuongVang
                 case ScreenId.Intro:
                     introDelay = StartCoroutine(AutoStart());
                     break;
+                case ScreenId.Login:
+                case ScreenId.Register:
+                    ResetAuthMascot(screen, immediate: true);
+                    break;
                 case ScreenId.Home:
                 case ScreenId.Profile:
                     RefreshProfile();
@@ -493,6 +518,7 @@ namespace RungChuongVang
                 authErrorLabel.enabled = true;
             }
             PlayWiggle(face.rectTransform, 5f, 0.24f);
+            OnAuthMascotError();
             return true;
         }
 

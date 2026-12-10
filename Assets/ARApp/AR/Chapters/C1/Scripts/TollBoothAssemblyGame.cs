@@ -64,6 +64,17 @@ namespace RungChuongVang
             public float BaseScale;
         }
 
+        private sealed class SnapRing
+        {
+            public Transform Transform;
+            public MeshRenderer Renderer;
+            public Color BaseColor;
+            public float StartScale;
+            public float EndScale;
+            public float Age;
+            public float Duration;
+        }
+
         private struct PartSpec
         {
             public string Id;
@@ -102,6 +113,10 @@ namespace RungChuongVang
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
         private static readonly int PulseSpeedId = Shader.PropertyToID("_PulseSpeed");
+        private static readonly int HandAlphaId = Shader.PropertyToID("_HandAlpha");
+        private static readonly int ShadowColorId = Shader.PropertyToID("_ShadowColor");
+        private static readonly int RimStrengthId = Shader.PropertyToID("_RimStrength");
+        private static readonly int SpecStrengthId = Shader.PropertyToID("_SpecStrength");
 
         private static readonly Color IdleGhostBase = new(0.84f, 0.96f, 0.78f, 0.10f);
         private static readonly Color IdleGhostRim = new(1.00f, 0.98f, 0.86f, 0.36f);
@@ -122,7 +137,15 @@ namespace RungChuongVang
         private readonly List<PartRuntime> parts = new();
         private readonly List<int> boxDrawOrder = new();
         private readonly List<Sparkle> sparkles = new();
+        private readonly List<SnapRing> snapRings = new();
         private readonly List<Material> boxMaterials = new();
+        private readonly List<Material> dragPreviewMaterials = new();
+        private GameObject dragPreviewRoot;
+        private Renderer[] dragPreviewRenderers;
+        private MaterialPropertyBlock dragPreviewProps;
+        private int dragPreviewPartIndex = -1;
+        private float dragPreviewAlpha;
+        private MaterialPropertyBlock snapRingProps;
 
         private Transform contentRoot;
         private Transform boothRoot;
@@ -131,6 +154,8 @@ namespace RungChuongVang
         private Camera arCamera;
         private Material ghostTemplate;
         private Texture2D sparkleTexture;
+        private Texture2D snapRingTexture;
+        private Material snapRingMaterial;
         private Material[] sparkleMaterials;
         private Mesh quadMesh;
         private Transform sparkleContainer;
@@ -146,9 +171,13 @@ namespace RungChuongVang
         private float boxBounceTimer;
         private bool boxBouncing;
 
-        // Active 3D drag state
+        // Active 3D drag & tutorial coaching state
         private int dragIndex = -1;
         private bool dragInSnapZone;
+        private float snapZonePopTimer;
+        private float boothRecoilTimer;
+        private float tutorialIdleTimer;
+        private float dropReCoachCooldown;
         private Vector2 dragScreenPos;
         private Vector2 prevDragScreenPos;
         private Vector2 dragVelocity;
@@ -173,21 +202,25 @@ namespace RungChuongVang
         internal int TotalCount => parts.Count;
         internal bool IsActive { get; private set; }
         internal bool IsDragging => dragIndex >= 0;
+        internal bool IsDragInSnapZone => dragIndex >= 0 && dragInSnapZone;
 
         internal event Action<int> PartReleased;
         internal event Action<int> PartPlaced;
         internal event Action<int> PartDetached;
+        internal event Action DragStateChanged;
         internal event Action AssemblyCompleted;
 
         internal void Initialize(Transform content, Transform booth, Camera camera,
-            Material ghostMaterialAsset, GameObject customBoxPrefab)
+            Material ghostMaterialAsset, GameObject customBoxPrefab, Shader transparentShaderAsset = null)
         {
             contentRoot = content;
             boothRoot = booth;
             boothRestScale = booth.localScale;
             boothRestLocalRot = booth.localRotation;
             arCamera = camera;
-            quadMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+            // Build an explicit white-vertex-color quad so C2TransparentUnlit (which multiplies vertex color)
+            // renders crisp bright colorful star sparkles on every GPU (D3D11, Metal, Vulkan, GLES)!
+            quadMesh = CreateColorQuadMesh();
 
             Shader ghostShader = ghostMaterialAsset ? ghostMaterialAsset.shader : Shader.Find("ARApp/Chapter1/Booth Ghost Slot");
             if (ghostShader)
@@ -202,10 +235,31 @@ namespace RungChuongVang
                 ghostTemplate.SetColor(BaseColorId, IdleGhostBase);
             }
 
-            var unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            var unlitShader = transparentShaderAsset
+                ? transparentShaderAsset
+                : (Shader.Find("ARApp/Chapter2/TransparentUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit"));
             if (unlitShader)
             {
+                bool isDedicatedTransparent = unlitShader.name == "ARApp/Chapter2/TransparentUnlit";
                 sparkleTexture = CreateSparkleStarTexture();
+                snapRingTexture = CreateSnapRingTexture();
+                snapRingProps = new MaterialPropertyBlock();
+
+                snapRingMaterial = new Material(unlitShader);
+                if (!isDedicatedTransparent)
+                {
+                    snapRingMaterial.SetFloat("_Surface", 1f);
+                    snapRingMaterial.SetFloat("_Blend", 0f);
+                    snapRingMaterial.SetFloat("_Cull", 0f);
+                    snapRingMaterial.SetFloat("_ZWrite", 0f);
+                    snapRingMaterial.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    snapRingMaterial.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    snapRingMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                }
+                snapRingMaterial.SetTexture(BaseMapId, snapRingTexture);
+                snapRingMaterial.SetColor(BaseColorId, Color.white);
+                snapRingMaterial.renderQueue = (int)RenderQueue.Transparent + 16;
+
                 Color[] palette =
                 {
                     new Color32(255, 214, 111, 255),
@@ -217,15 +271,18 @@ namespace RungChuongVang
                 for (int i = 0; i < palette.Length; i++)
                 {
                     var mat = new Material(unlitShader);
-                    mat.SetFloat("_Surface", 1f);
-                    mat.SetFloat("_Blend", 0f);
-                    mat.SetFloat("_Cull", 0f);
-                    mat.SetFloat("_ZWrite", 0f);
-                    mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                    mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    if (!isDedicatedTransparent)
+                    {
+                        mat.SetFloat("_Surface", 1f);
+                        mat.SetFloat("_Blend", 0f);
+                        mat.SetFloat("_Cull", 0f);
+                        mat.SetFloat("_ZWrite", 0f);
+                        mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    }
                     mat.SetTexture(BaseMapId, sparkleTexture);
                     mat.SetColor(BaseColorId, palette[i]);
-                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                     mat.renderQueue = (int)RenderQueue.Transparent + 20;
                     sparkleMaterials[i] = mat;
                 }
@@ -525,10 +582,15 @@ namespace RungChuongVang
             ReleasedCount = 0;
             dragIndex = -1;
             dragInSnapZone = false;
+            snapZonePopTimer = 0f;
+            boothRecoilTimer = 0f;
+            tutorialIdleTimer = 0f;
+            dropReCoachCooldown = 0f;
             boxOpened = false;
             boxOpenAnim = 0f;
             boxPulseTimer = 0f;
             boxBouncing = false;
+            DestroyDragPreview();
 
             admiring = false;
             bouncingBooth = false;
@@ -556,14 +618,24 @@ namespace RungChuongVang
                 ApplyBoxFlapAngle(0f);
             }
 
-            // Shuffle draw order so each playthrough pops out pieces in a fun, surprising sequence!
+            // Shuffle draw order while ALWAYS guaranteeing the iconic front wall (TuongTruoc) comes out FIRST
+            // so young kids get the largest, clearest, front-facing piece for their guided first snap!
             boxDrawOrder.Clear();
-            for (int i = 0; i < parts.Count; i++) boxDrawOrder.Add(i);
+            int heroFirstIndex = -1;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].Pivot && parts[i].Pivot.name == "Part_TuongTruoc")
+                    heroFirstIndex = i;
+                else
+                    boxDrawOrder.Add(i);
+            }
             for (int i = boxDrawOrder.Count - 1; i > 0; i--)
             {
                 int j = UnityEngine.Random.Range(0, i + 1);
                 (boxDrawOrder[i], boxDrawOrder[j]) = (boxDrawOrder[j], boxDrawOrder[i]);
             }
+            if (heroFirstIndex >= 0)
+                boxDrawOrder.Insert(0, heroFirstIndex);
 
             Vector3 spawnLocal = GetBoxSpawnLocalInBooth();
             foreach (var part in parts)
@@ -600,6 +672,8 @@ namespace RungChuongVang
 
             boxBouncing = true;
             boxBounceTimer = 0f;
+            tutorialIdleTimer = 0f;
+            dropReCoachCooldown = 0f;
             TryHaptic();
 
             bool firstOpen = !boxOpened;
@@ -627,7 +701,18 @@ namespace RungChuongVang
             if (nextIndex >= 0)
             {
                 var part = parts[nextIndex];
-                part.FloatAnchorLocal = PickReasonableRandomFloatSpot(nextIndex);
+                // For the very first guided tutorial piece (TuongTruoc), place it in the wide-open front-right space
+                // facing the child so the colorful wall & curved drag arc to its golden front slot are crystal-clear!
+                if (firstOpen && PlacedCount == 0 && contentRoot && boothRoot)
+                {
+                    part.FloatAnchorLocal = ClampFreeFloatingPosition(
+                        boothRoot.InverseTransformPoint(contentRoot.TransformPoint(new Vector3(-0.32f, -0.34f, 0.24f))));
+                    part.FloatBaseYaw = -55f;
+                }
+                else
+                {
+                    part.FloatAnchorLocal = PickReasonableRandomFloatSpot(nextIndex);
+                }
                 part.State = PartState.JumpingOut;
                 part.AnimDelay = firstOpen ? 0.08f : 0f;
                 part.AnimTimer = 0f;
@@ -822,11 +907,15 @@ namespace RungChuongVang
             part.State = PartState.Dragging;
             dragScreenPos = prevDragScreenPos = screenPos;
             dragVelocity = Vector2.zero;
+            tutorialIdleTimer = 0f;
+            dropReCoachCooldown = 0f;
 
             // Keep current world position on frame 0 so picking up feels rock-solid (no snap jump!).
             ComputeDraggedLocalPosition(part, screenPos, out bool inSnap);
             dragInSnapZone = !wasPlaced && inSnap;
+            if (dragInSnapZone) snapZonePopTimer = 0.16f;
             RefreshGhostHighlights();
+            DragStateChanged?.Invoke();
         }
 
         internal void UpdateDrag(Vector2 screenPos)
@@ -855,7 +944,10 @@ namespace RungChuongVang
 
             // Free placement: settle and float right where the player dropped the piece (clamped safely above the page)!
             SettleAtDroppedPosition(part, part.Pivot.localPosition);
+            dropReCoachCooldown = 0.85f;
+            tutorialIdleTimer = 0f;
             RefreshGhostHighlights();
+            DragStateChanged?.Invoke();
             return false;
         }
 
@@ -868,6 +960,7 @@ namespace RungChuongVang
 
             SettleAtDroppedPosition(part, part.Pivot.localPosition);
             RefreshGhostHighlights();
+            DragStateChanged?.Invoke();
         }
 
         private void SettleAtDroppedPosition(PartRuntime part, Vector3 droppedBoothLocal)
@@ -946,6 +1039,13 @@ namespace RungChuongVang
 
             TickArBox(dt);
 
+            if (dropReCoachCooldown > 0f)
+                dropReCoachCooldown = Mathf.Max(0f, dropReCoachCooldown - dt);
+            if (!admiring && dragIndex < 0)
+                tutorialIdleTimer += dt;
+            else
+                tutorialIdleTimer = 0f;
+
             // 1. Update active dragged part
             if (dragIndex >= 0 && arCamera)
             {
@@ -958,7 +1058,13 @@ namespace RungChuongVang
                 if (inSnap != dragInSnapZone)
                 {
                     dragInSnapZone = inSnap;
+                    if (inSnap)
+                    {
+                        snapZonePopTimer = 0.18f;
+                        TryHaptic();
+                    }
                     RefreshGhostHighlights();
+                    DragStateChanged?.Invoke();
                 }
 
                 float blend = 1f - Mathf.Exp(-24f * dt);
@@ -973,7 +1079,13 @@ namespace RungChuongVang
                 }
                 part.Pivot.localRotation = Quaternion.Slerp(part.Pivot.localRotation, desiredRot, blend);
 
-                Vector3 desiredScale = Vector3.one * (inSnap ? 1.03f : 1.04f);
+                float snapPop = 0f;
+                if (snapZonePopTimer > 0f)
+                {
+                    snapZonePopTimer = Mathf.Max(0f, snapZonePopTimer - dt);
+                    snapPop = Mathf.Sin((snapZonePopTimer / 0.18f) * Mathf.PI) * 0.06f;
+                }
+                Vector3 desiredScale = Vector3.one * ((inSnap ? 1.03f : 1.04f) + snapPop);
                 part.Pivot.localScale = Vector3.Lerp(part.Pivot.localScale, desiredScale, blend);
             }
 
@@ -1019,7 +1131,11 @@ namespace RungChuongVang
                     {
                         part.Pivot.localPosition = GetFloatingBobPosition(part, time);
                         part.Pivot.localRotation = GetFloatingRotation(part, time);
-                        part.Pivot.localScale = Vector3.Lerp(part.Pivot.localScale, Vector3.one * part.FloatScale, 1f - Mathf.Exp(-14f * dt));
+                        // Gentle inviting heartbeat scale pulse on the first tutorial piece until the child snaps it!
+                        float invitePulse = (PlacedCount == 0 && dragIndex < 0)
+                            ? (1f + Mathf.Sin(time * 4.2f) * 0.055f)
+                            : 1f;
+                        part.Pivot.localScale = Vector3.Lerp(part.Pivot.localScale, Vector3.one * (part.FloatScale * invitePulse), 1f - Mathf.Exp(-14f * dt));
                         break;
                     }
                     case PartState.ReturningToFloat:
@@ -1064,8 +1180,23 @@ namespace RungChuongVang
                 }
             }
 
-            // 3. Update sparkles
+            // 3. Update sparkles & expanding 3D snap halo rings
             TickSparkles(dt);
+            TickSnapRings(dt);
+
+            // Subtle tactile squash-stretch booth micro-recoil on each piece snap (feels like a real wooden toy!)
+            if (!admiring && boothRecoilTimer > 0f && boothRoot)
+            {
+                boothRecoilTimer = Mathf.Max(0f, boothRecoilTimer - dt);
+                float u = 1f - (boothRecoilTimer / 0.24f);
+                float wave = Mathf.Sin(u * Mathf.PI * 1.5f) * (1f - u);
+                float sx = 1f + wave * 0.042f;
+                float sy = 1f + wave * 0.042f;
+                float sz = 1f - wave * 0.045f;
+                boothRoot.localScale = new Vector3(boothRestScale.x * sx, boothRestScale.y * sy, boothRestScale.z * sz);
+                if (boothRecoilTimer <= 0f)
+                    boothRoot.localScale = boothRestScale;
+            }
 
             // 4. Admire mode inertia, zoom, bounce & ambient sparkles
             float pop = 1f;
@@ -1244,6 +1375,10 @@ namespace RungChuongVang
             ApplyPartColliderSize(part, forFloating: false);
             part.Collider.enabled = true;
 
+            tutorialIdleTimer = 0f;
+            dropReCoachCooldown = 0f;
+
+            // Restore the original crisp colorful star sparkle burst on every piece snap!
             SpawnSparkles(part.TargetLocalPos, 10, part.VisualRadius * 0.7f);
             TryHaptic();
             PartPlaced?.Invoke(part.Index);
@@ -1253,6 +1388,7 @@ namespace RungChuongVang
                 admiring = true;
                 bouncingBooth = true;
                 bounceTimer = 0f;
+                boothRecoilTimer = 0f;
                 ambientSparkleTimer = 0f;
                 if (arBoxRoot) arBoxRoot.SetActive(false);
                 SpawnSparkles(new Vector3(0f, 0f, 0.16f), 22, 0.20f);
@@ -1288,7 +1424,10 @@ namespace RungChuongVang
                 if (dragIndex < 0)
                 {
                     if (i == soloFloatingIndex)
-                        ApplyGhostStyle(part.GhostMaterial, HintGhostBase, HintGhostRim, 3.6f);
+                        ApplyGhostStyle(part.GhostMaterial, HintGhostBase, HintGhostRim, 4.2f);
+                    else if (PlacedCount == 0 && soloFloatingIndex >= 0)
+                        // Spotlight the very first piece's target slot by softly dimming other slots!
+                        ApplyGhostStyle(part.GhostMaterial, DimGhostBase, DimGhostRim, 1.4f);
                     else
                         ApplyGhostStyle(part.GhostMaterial, IdleGhostBase, IdleGhostRim, 2.0f);
                 }
@@ -1371,6 +1510,496 @@ namespace RungChuongVang
             }
         }
 
+        internal void UpdateDragGhostPreview(bool active, float dragU, float handAlpha, Camera cam)
+        {
+            if (!IsActive || admiring || dragIndex >= 0 || !boothRoot)
+                active = false;
+
+            int targetPartIdx = -1;
+            if (active)
+            {
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i].State == PartState.Floating)
+                    {
+                        targetPartIdx = i;
+                        break;
+                    }
+                }
+                if (targetPartIdx < 0 || dropReCoachCooldown > 0f || (PlacedCount > 0 && tutorialIdleTimer < 6.5f))
+                    active = false;
+            }
+
+            if (!active || targetPartIdx < 0)
+            {
+                if (dragPreviewRoot && dragPreviewRoot.activeSelf)
+                {
+                    dragPreviewAlpha = Mathf.MoveTowards(dragPreviewAlpha, 0f, Time.unscaledDeltaTime * 3.8f);
+                    ApplyDragPreviewAlpha(dragPreviewAlpha);
+                    if (dragPreviewAlpha <= 0.004f)
+                    {
+                        dragPreviewAlpha = 0f;
+                        dragPreviewRoot.SetActive(false);
+                    }
+                }
+                return;
+            }
+
+            EnsureDragPreviewForPart(targetPartIdx);
+            if (!dragPreviewRoot) return;
+
+            var part = parts[targetPartIdx];
+            float u = Mathf.Clamp01(dragU);
+
+            // Sync translucent ghost piece 1:1 with the 3D hand's 4-beat Drag_Release choreography:
+            // 0.00..0.22: hidden while open hand hovers above real piece ->
+            // 0.22..0.37: fades in softly right on the real piece as hand pinches down ->
+            // 0.37..0.72: glides smoothly along the 3D arc, morphing scale & rotation into the target booth slot ->
+            // 0.72..0.86: nestles cleanly into the golden ghost slot as hand releases ->
+            // 0.86..1.00: dissolves cleanly to 0 together with the hand
+            Vector3 fromW = part.Pivot.position;
+            Quaternion fromRot = part.Pivot.rotation;
+            Vector3 fromScale = part.Pivot.localScale;
+
+            Vector3 toW = boothRoot.TransformPoint(part.TargetLocalPos);
+            Quaternion toRot = boothRoot.rotation * part.TargetLocalRot;
+            Vector3 toScale = Vector3.one;
+
+            Vector3 upVec = cam ? cam.transform.up : Vector3.up;
+            float arcLift = Mathf.Clamp(Vector3.Distance(fromW, toW) * 0.26f, 0.022f, 0.12f);
+
+            const float maxGhostAlpha = 0.56f;
+            float targetAlpha;
+            Vector3 posW;
+            Quaternion rotW;
+            Vector3 localScale;
+
+            if (u < 0.20f)
+            {
+                targetAlpha = 0f;
+                posW = fromW;
+                rotW = fromRot;
+                localScale = fromScale;
+            }
+            else if (u < 0.37f)
+            {
+                float t = Mathf.Clamp01((u - 0.20f) / 0.15f);
+                float ease = t * t * (3f - 2f * t);
+                targetAlpha = maxGhostAlpha * ease;
+                posW = fromW;
+                rotW = fromRot;
+                localScale = Vector3.Lerp(fromScale, fromScale * 1.04f, ease);
+            }
+            else if (u < 0.72f)
+            {
+                float t = (u - 0.37f) / 0.35f;
+                float ease = t * t * (3f - 2f * t);
+                targetAlpha = maxGhostAlpha;
+                posW = Vector3.Lerp(fromW, toW, ease) + upVec * (Mathf.Sin(ease * Mathf.PI) * arcLift);
+                rotW = Quaternion.Slerp(fromRot, toRot, ease);
+                localScale = Vector3.Lerp(fromScale * 1.04f, toScale, ease);
+            }
+            else if (u < 0.86f)
+            {
+                float t = (u - 0.72f) / 0.14f;
+                // Gentle settle pulse right inside the golden target slot as hand opens to let go!
+                float settle = 1f + Mathf.Sin(t * Mathf.PI) * 0.025f;
+                targetAlpha = maxGhostAlpha * Mathf.Lerp(1f, 0.82f, t);
+                posW = toW;
+                rotW = toRot;
+                localScale = toScale * settle;
+            }
+            else
+            {
+                float t = (u - 0.86f) / 0.14f;
+                float fadeOut = 1f - (t * t * (3f - 2f * t));
+                targetAlpha = maxGhostAlpha * 0.82f * fadeOut;
+                posW = toW;
+                rotW = toRot;
+                localScale = toScale;
+            }
+
+            float finalAlpha = targetAlpha * Mathf.Clamp01(handAlpha);
+            dragPreviewAlpha = finalAlpha;
+
+            if (finalAlpha <= 0.004f)
+            {
+                if (dragPreviewRoot.activeSelf)
+                    dragPreviewRoot.SetActive(false);
+                return;
+            }
+
+            if (!dragPreviewRoot.activeSelf)
+                dragPreviewRoot.SetActive(true);
+
+            dragPreviewRoot.transform.SetPositionAndRotation(posW, rotW);
+            dragPreviewRoot.transform.localScale = localScale;
+            ApplyDragPreviewAlpha(finalAlpha);
+        }
+
+        private void EnsureDragPreviewForPart(int partIndex)
+        {
+            if (dragPreviewPartIndex == partIndex && dragPreviewRoot)
+                return;
+
+            DestroyDragPreview();
+            if (partIndex < 0 || partIndex >= parts.Count || !boothRoot)
+                return;
+
+            var part = parts[partIndex];
+            dragPreviewPartIndex = partIndex;
+            dragPreviewRoot = new GameObject("DragGuidePreview_" + partIndex);
+            dragPreviewRoot.transform.SetParent(boothRoot, false);
+            dragPreviewRoot.SetActive(false);
+
+            Shader fadeShader = Shader.Find("RungChuongVang/ARGuideHandFade");
+            var renderers = new List<Renderer>();
+            var srcFilters = part.Pivot.GetComponentsInChildren<MeshFilter>(true);
+
+            for (int i = 0; i < srcFilters.Length; i++)
+            {
+                var srcMf = srcFilters[i];
+                if (!srcMf || !srcMf.sharedMesh) continue;
+
+                var srcMr = srcMf.GetComponent<MeshRenderer>();
+                var clone = new GameObject(srcMf.name + "_DragGhost");
+                clone.transform.SetParent(dragPreviewRoot.transform, false);
+                clone.transform.localPosition = srcMf.transform.localPosition;
+                clone.transform.localRotation = srcMf.transform.localRotation;
+                clone.transform.localScale = srcMf.transform.localScale;
+                clone.AddComponent<MeshFilter>().sharedMesh = srcMf.sharedMesh;
+
+                var mr = clone.AddComponent<MeshRenderer>();
+                int subCount = Mathf.Max(1, srcMf.sharedMesh.subMeshCount);
+                var mats = new Material[subCount];
+                Material[] srcMats = srcMr ? srcMr.sharedMaterials : null;
+
+                for (int s = 0; s < subCount; s++)
+                {
+                    Color tint = new Color(1f, 0.94f, 0.80f, 1f);
+                    if (srcMats != null && s < srcMats.Length && srcMats[s])
+                    {
+                        Material sm = srcMats[s];
+                        if (sm.HasProperty(BaseColorId))
+                            tint = Color.Lerp(sm.GetColor(BaseColorId), Color.white, 0.28f);
+                        else if (sm.HasProperty("_Color"))
+                            tint = Color.Lerp(sm.GetColor("_Color"), Color.white, 0.28f);
+                    }
+
+                    Material m;
+                    if (fadeShader)
+                    {
+                        m = new Material(fadeShader);
+                        m.renderQueue = (int)RenderQueue.Transparent + 12; // Cleanly behind 3D Guide Hand (+15)
+                        m.SetColor(BaseColorId, new Color(tint.r, tint.g, tint.b, 1f));
+                        m.SetColor(ShadowColorId, Color.Lerp(tint, new Color(0.62f, 0.68f, 0.82f, 1f), 0.36f));
+                        m.SetColor(RimColorId, new Color(1.0f, 0.97f, 0.84f, 1f));
+                        m.SetFloat(RimStrengthId, 0.52f);
+                        m.SetFloat(SpecStrengthId, 0.20f);
+                        m.SetFloat(HandAlphaId, 0f);
+                    }
+                    else
+                    {
+                        m = new Material(ghostTemplate);
+                        ApplyGhostStyle(m, new Color(tint.r, tint.g, tint.b, 0.42f), new Color(1f, 0.97f, 0.86f, 0.85f), 2.0f);
+                    }
+                    dragPreviewMaterials.Add(m);
+                    mats[s] = m;
+                }
+
+                mr.sharedMaterials = mats;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                renderers.Add(mr);
+            }
+
+            dragPreviewRenderers = renderers.ToArray();
+            dragPreviewProps ??= new MaterialPropertyBlock();
+        }
+
+        private void ApplyDragPreviewAlpha(float alpha)
+        {
+            if (dragPreviewRenderers == null || dragPreviewProps == null) return;
+            for (int i = 0; i < dragPreviewRenderers.Length; i++)
+            {
+                var r = dragPreviewRenderers[i];
+                if (!r) continue;
+                r.GetPropertyBlock(dragPreviewProps);
+                dragPreviewProps.SetFloat(HandAlphaId, alpha);
+                r.SetPropertyBlock(dragPreviewProps);
+            }
+        }
+
+        private void DestroyDragPreview()
+        {
+            if (dragPreviewRoot)
+            {
+                UnityEngine.Object.Destroy(dragPreviewRoot);
+                dragPreviewRoot = null;
+            }
+            for (int i = 0; i < dragPreviewMaterials.Count; i++)
+            {
+                if (dragPreviewMaterials[i])
+                    UnityEngine.Object.Destroy(dragPreviewMaterials[i]);
+            }
+            dragPreviewMaterials.Clear();
+            dragPreviewRenderers = null;
+            dragPreviewPartIndex = -1;
+            dragPreviewAlpha = 0f;
+        }
+
+        internal bool TryGet3DGuideTarget(out AssemblyCueKind cue, out Vector3 fromWorld, out Vector3 toWorld)
+        {
+            cue = AssemblyCueKind.None;
+            fromWorld = Vector3.zero;
+            toWorld = Vector3.zero;
+
+            if (!IsActive || admiring || !arCamera || dragIndex >= 0)
+                return false;
+
+            bool boxVisible = arBoxRoot && arBoxRoot.activeInHierarchy && RemainingInBox > 0;
+            int readyFloatingIdx = -1;
+            int anyActiveFloating = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var st = parts[i].State;
+                if (st == PartState.Floating || st == PartState.ReturningToFloat || st == PartState.JumpingOut)
+                {
+                    anyActiveFloating++;
+                    if (st == PartState.Floating && readyFloatingIdx < 0)
+                        readyFloatingIdx = i;
+                }
+            }
+
+            bool shouldCoachBox = (ReleasedCount == 0 && boxVisible)
+                || (boxVisible && anyActiveFloating == 0 && PlacedCount > 0 && tutorialIdleTimer >= 6.5f);
+            if (shouldCoachBox)
+            {
+                cue = AssemblyCueKind.TapTarget;
+                fromWorld = arBoxRoot.transform.TransformPoint(new Vector3(0f, 0.36f, 0f));
+                toWorld = fromWorld;
+                return true;
+            }
+
+            bool shouldCoachDrag = readyFloatingIdx >= 0 && dropReCoachCooldown <= 0f
+                && (PlacedCount == 0 || tutorialIdleTimer >= 6.5f);
+            if (shouldCoachDrag && boothRoot)
+            {
+                var part = parts[readyFloatingIdx];
+                cue = AssemblyCueKind.DragPieceToSlot;
+                fromWorld = part.Pivot.position;
+                toWorld = boothRoot.TransformPoint(part.TargetLocalPos);
+                return true;
+            }
+
+            return false;
+        }
+
+        internal void FillGuideState(ref AssemblyGuideState guide)
+        {
+            guide.PlacedCount = PlacedCount;
+            guide.TotalCount = TotalCount;
+            guide.InSnapZone = dragIndex >= 0 && dragInSnapZone;
+            guide.ShowProgressBar = IsActive;
+
+            if (!IsActive || admiring || !arCamera)
+            {
+                guide.CueKind = AssemblyCueKind.None;
+                return;
+            }
+
+            bool boxVisible = arBoxRoot && arBoxRoot.activeInHierarchy && RemainingInBox > 0;
+
+            // Count floating/in-air unplaced pieces and locate the primary piece to coach
+            int readyFloatingIdx = -1;
+            int anyActiveFloating = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var st = parts[i].State;
+                if (st == PartState.Floating || st == PartState.ReturningToFloat || st == PartState.JumpingOut)
+                {
+                    anyActiveFloating++;
+                    if (st == PartState.Floating && readyFloatingIdx < 0)
+                        readyFloatingIdx = i;
+                }
+            }
+
+            // Case 1: Actively dragging a piece -> ONLY show 2D guide during the 1st-piece tutorial (PlacedCount == 0)!
+            // Once the child has snapped 1 piece, the 3D glowing ghost slot itself gives clean feedback with zero 2D clutter.
+            if (dragIndex >= 0)
+            {
+                if (PlacedCount == 0)
+                {
+                    var dragged = parts[dragIndex];
+                    if (TryProjectWorldToViewport(dragged.Pivot.position, out Vector2 srcVp) &&
+                        TryProjectWorldToViewport(boothRoot.TransformPoint(dragged.TargetLocalPos), out Vector2 dstVp))
+                    {
+                        guide.CueKind = AssemblyCueKind.DragPieceToSlot;
+                        guide.SourceViewport = srcVp;
+                        guide.TargetViewport = dstVp;
+                        guide.ShowHand = false;
+                        return;
+                    }
+                }
+                guide.CueKind = AssemblyCueKind.None;
+                return;
+            }
+
+            // Case 2: Box hasn't been tapped yet (or child paused >6.5s with no floating pieces left) -> show Tap Box hand cue!
+            bool shouldCoachBox = (ReleasedCount == 0 && boxVisible)
+                || (boxVisible && anyActiveFloating == 0 && PlacedCount > 0 && tutorialIdleTimer >= 6.5f);
+            if (shouldCoachBox && TryProjectWorldToViewport(arBoxRoot.transform.TransformPoint(new Vector3(0f, 0.34f, 0f)), out Vector2 boxVp))
+            {
+                guide.CueKind = AssemblyCueKind.TapTarget;
+                guide.SourceViewport = boxVp;
+                guide.TargetViewport = boxVp;
+                guide.ShowHand = true;
+                return;
+            }
+
+            // Case 3: First piece is floating (immediate tutorial!) OR child paused >6.5s with a floating piece -> show 4-beat Drag Hand!
+            bool shouldCoachDrag = readyFloatingIdx >= 0 && dropReCoachCooldown <= 0f
+                && (PlacedCount == 0 || tutorialIdleTimer >= 6.5f);
+            if (shouldCoachDrag)
+            {
+                var part = parts[readyFloatingIdx];
+                if (TryProjectWorldToViewport(part.Pivot.position, out Vector2 srcVp) &&
+                    TryProjectWorldToViewport(boothRoot.TransformPoint(part.TargetLocalPos), out Vector2 dstVp))
+                {
+                    guide.CueKind = AssemblyCueKind.DragPieceToSlot;
+                    guide.SourceViewport = srcVp;
+                    guide.TargetViewport = dstVp;
+                    guide.ShowHand = true;
+                    return;
+                }
+            }
+
+            guide.CueKind = AssemblyCueKind.None;
+        }
+
+        private bool TryProjectWorldToViewport(Vector3 worldPos, out Vector2 vp)
+        {
+            vp = Vector2.zero;
+            if (!arCamera) return false;
+            Vector3 p = arCamera.WorldToViewportPoint(worldPos);
+            if (p.z <= 0.01f) return false;
+            vp = new Vector2(Mathf.Clamp(p.x, 0.04f, 0.96f), Mathf.Clamp(p.y, 0.04f, 0.96f));
+            return true;
+        }
+
+        private void SpawnSnapRing(Vector3 localPos, float startScale, float endScale, float duration, Color color)
+        {
+            if (!snapRingMaterial || !quadMesh || !sparkleContainer) return;
+            var go = new GameObject("SnapRing");
+            go.transform.SetParent(sparkleContainer, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = Vector3.one * startScale;
+            go.AddComponent<MeshFilter>().sharedMesh = quadMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = snapRingMaterial;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            snapRingProps ??= new MaterialPropertyBlock();
+            snapRingProps.SetColor(BaseColorId, color);
+            mr.SetPropertyBlock(snapRingProps);
+
+            snapRings.Add(new SnapRing
+            {
+                Transform = go.transform,
+                Renderer = mr,
+                BaseColor = color,
+                StartScale = startScale,
+                EndScale = endScale,
+                Age = 0f,
+                Duration = Mathf.Max(0.1f, duration)
+            });
+        }
+
+        private void TickSnapRings(float dt)
+        {
+            if (snapRings.Count == 0) return;
+            Quaternion faceCam = arCamera ? arCamera.transform.rotation : Quaternion.identity;
+            for (int i = snapRings.Count - 1; i >= 0; i--)
+            {
+                var r = snapRings[i];
+                r.Age += dt;
+                if (r.Age >= r.Duration || !r.Transform)
+                {
+                    if (r.Transform) UnityEngine.Object.Destroy(r.Transform.gameObject);
+                    snapRings.RemoveAt(i);
+                    continue;
+                }
+                float u = r.Age / r.Duration;
+                float easeOut = 1f - (1f - u) * (1f - u) * (1f - u);
+                float sc = Mathf.Lerp(r.StartScale, r.EndScale, easeOut);
+                r.Transform.rotation = faceCam * Quaternion.Euler(0f, 0f, u * 90f);
+                r.Transform.localScale = Vector3.one * sc;
+                if (r.Renderer)
+                {
+                    Color c = r.BaseColor;
+                    c.a = r.BaseColor.a * (1f - u * u);
+                    snapRingProps ??= new MaterialPropertyBlock();
+                    snapRingProps.SetColor(BaseColorId, c);
+                    r.Renderer.SetPropertyBlock(snapRingProps);
+                }
+            }
+        }
+
+        private static Texture2D CreateSnapRingTexture()
+        {
+            const int size = 64;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x - half) / half;
+                    float ny = (y - half) / half;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.76f) / 0.105f, 2f));
+                    float glow = Mathf.Exp(-r * r * 3.2f) * 0.22f;
+                    float a = Mathf.Clamp01(ring + glow) * Mathf.SmoothStep(1f, 0.90f, r);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return tex;
+        }
+
+        private static Mesh CreateColorQuadMesh()
+        {
+            var mesh = new Mesh { name = "C1SparkleQuad" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3(0.5f, -0.5f, 0f),
+                new Vector3(0.5f, 0.5f, 0f),
+                new Vector3(-0.5f, 0.5f, 0f)
+            };
+            mesh.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 1f)
+            };
+            mesh.colors = new[]
+            {
+                Color.white,
+                Color.white,
+                Color.white,
+                Color.white
+            };
+            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static Texture2D CreateSparkleStarTexture()
         {
             const int size = 32;
@@ -1406,9 +2035,14 @@ namespace RungChuongVang
         internal void Dispose()
         {
             CancelDrag();
+            DestroyDragPreview();
             for (int i = 0; i < sparkles.Count; i++)
                 if (sparkles[i].Transform) UnityEngine.Object.Destroy(sparkles[i].Transform.gameObject);
             sparkles.Clear();
+
+            for (int i = 0; i < snapRings.Count; i++)
+                if (snapRings[i].Transform) UnityEngine.Object.Destroy(snapRings[i].Transform.gameObject);
+            snapRings.Clear();
 
             for (int i = 0; i < parts.Count; i++)
                 if (parts[i].GhostMaterial) UnityEngine.Object.Destroy(parts[i].GhostMaterial);
@@ -1426,8 +2060,14 @@ namespace RungChuongVang
                 sparkleMaterials = null;
             }
             if (sparkleTexture) UnityEngine.Object.Destroy(sparkleTexture);
+            if (snapRingMaterial) UnityEngine.Object.Destroy(snapRingMaterial);
+            if (snapRingTexture) UnityEngine.Object.Destroy(snapRingTexture);
+            if (quadMesh) UnityEngine.Object.Destroy(quadMesh);
             ghostTemplate = null;
             sparkleTexture = null;
+            snapRingMaterial = null;
+            snapRingTexture = null;
+            quadMesh = null;
         }
     }
 }

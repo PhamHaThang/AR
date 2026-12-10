@@ -44,6 +44,7 @@ namespace RungChuongVang
             button.transform.parent.Find("Nhãn").GetComponent<Text>().text =
                 current == ScreenId.Register ? "Tạo tài khoản" : "Đăng nhập";
             resetPasswordFields();
+            ResetAuthMascot(current, immediate: true);
         }
 
         internal static string NormalizePhone(string input)

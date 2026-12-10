@@ -10,12 +10,15 @@ using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 namespace RungChuongVang
 {
-    public sealed class DioramaPageContent : BookPageContent, IGuidedBookPage
+    public sealed class DioramaPageContent : BookPageContent, IAssemblyGuidedPage
     {
         [SerializeField] private GameObject prefab;
         [SerializeField] private Material ghostSlotMaterial;
+        [SerializeField] private Shader transparentUnlitShader;
         [Header("Hộp AR chứa mảnh ghép (để trống sẽ dùng hộp mẫu 3D)")]
         [SerializeField] private GameObject boxPrefab;
+        [Header("Bàn tay 3D hướng dẫn tái sử dụng (ARGuideHand3D)")]
+        [SerializeField] private ARGuideHand3D guideHandPrefab;
 
         private enum Step { TapMilo, PaperWipe, AssembleBooth, AdmireBooth, Complete }
 
@@ -59,6 +62,7 @@ namespace RungChuongVang
         private readonly PaperTransitionWipe paperWipe = new();
         private readonly TollBoothAssemblyGame assemblyGame = new();
         private readonly List<RaycastResult> uiRaycastHits = new();
+        private ARGuideHand3D guideHand3D;
 
         public event Action<string> HintChanged;
         internal event Action<bool> AdmireStateChanged;
@@ -73,12 +77,74 @@ namespace RungChuongVang
         void IGuidedBookPage.ClaimReward() => ClaimReward();
         void IGuidedBookPage.OnTrackingLost() => OnTrackingLost();
 
+        AssemblyGuideState IAssemblyGuidedPage.GetGuideState()
+        {
+            var guide = new AssemblyGuideState
+            {
+                CueKind = AssemblyCueKind.None,
+                TotalCount = assemblyGame.TotalCount,
+                PlacedCount = assemblyGame.PlacedCount,
+                TapPhase = -1f,
+                GuideAlpha = 1f
+            };
+
+            if (step == Step.TapMilo && milo && activeCamera)
+            {
+                Transform camTf = activeCamera.transform;
+                Vector3 tapPoint = milo.bounds.center - camTf.forward * 0.036f - camTf.up * 0.008f;
+                Vector3 miloVp = activeCamera.WorldToViewportPoint(tapPoint);
+                if (miloVp.z > 0.01f)
+                {
+                    guide.CueKind = AssemblyCueKind.TapTarget;
+                    guide.SourceViewport = new Vector2(Mathf.Clamp(miloVp.x, 0.08f, 0.92f), Mathf.Clamp(miloVp.y, 0.12f, 0.88f));
+                    guide.TargetViewport = guide.SourceViewport;
+                    guide.ShowHand = guideHand3D == null;
+                    if (guideHand3D != null)
+                    {
+                        guide.TapPhase = guideHand3D.TapNormalizedTime;
+                        guide.GuideAlpha = guideHand3D.CurrentAlpha;
+                    }
+                }
+                return guide;
+            }
+
+            if (step == Step.AssembleBooth || step == Step.AdmireBooth)
+            {
+                assemblyGame.FillGuideState(ref guide);
+                if (guideHand3D != null)
+                {
+                    guide.ShowHand = false;
+                    if (guide.CueKind == AssemblyCueKind.TapTarget)
+                    {
+                        guide.TapPhase = guideHand3D.TapNormalizedTime;
+                        guide.GuideAlpha = guideHand3D.CurrentAlpha;
+                        // Align ripple center right beneath the 3D fingertip on the box lid!
+                        if (activeCamera && assemblyGame.TryGet3DGuideTarget(out AssemblyCueKind c, out Vector3 fw, out _) && c == AssemblyCueKind.TapTarget)
+                        {
+                            Transform camTf = activeCamera.transform;
+                            Vector3 lidPos = fw + camTf.up * 0.006f - camTf.forward * 0.022f;
+                            Vector3 vp = activeCamera.WorldToViewportPoint(lidPos);
+                            if (vp.z > 0.01f)
+                                guide.SourceViewport = guide.TargetViewport = new Vector2(Mathf.Clamp(vp.x, 0.04f, 0.96f), Mathf.Clamp(vp.y, 0.04f, 0.96f));
+                        }
+                    }
+                    else
+                    {
+                        guide.GuideAlpha = guideHand3D.IsVisible ? guideHand3D.CurrentAlpha : 1f;
+                    }
+                }
+                if (step == Step.AdmireBooth)
+                    guide.ShowProgressBar = true;
+            }
+            return guide;
+        }
+
         internal bool IsAdmiring => step == Step.AdmireBooth;
 
         internal string Hint => step switch
         {
             Step.TapMilo => "Chạm vào bạn Milo để chơi nhé!",
-            Step.PaperWipe => "Ú òa! Cùng xây trạm thu phí nào!",
+            Step.PaperWipe => "Ú òa! Xây trạm thu phí nào!",
             Step.AssembleBooth => BuildAssembleHint(),
             Step.AdmireBooth => "Hoan hô! Bé xây xong trạm rồi!",
             _ => "Hoàn thành trạm thu phí!"
@@ -87,14 +153,24 @@ namespace RungChuongVang
         private string BuildAssembleHint()
         {
             if (assemblyGame.ReleasedCount == 0)
-                return "Chạm hộp quà để lấy mảnh ghép nhé!";
+                return "Chạm hộp mở mảnh đầu nhé!";
+            if (assemblyGame.PlacedCount == 0)
+            {
+                if (assemblyGame.IsDragInSnapZone)
+                    return "Thả tay ra ngay nào!";
+                return assemblyGame.IsDragging
+                    ? "Đưa mảnh vào ô sáng xanh lá!"
+                    : "Kéo mảnh vào ô sáng vàng!";
+            }
             if (assemblyGame.RemainingInBox > 0 && assemblyGame.PlacedCount >= assemblyGame.ReleasedCount)
-                return "Giỏi quá! Chạm hộp lấy mảnh tiếp!";
+                return assemblyGame.PlacedCount == 1
+                    ? "Giỏi quá! Chạm hộp mở tiếp!"
+                    : "Chạm hộp lấy thêm mảnh!";
             if (assemblyGame.RemainingInBox > 0)
-                return "Kéo mảnh vào chỗ phát sáng nhé!";
+                return "Kéo mảnh vào ô phát sáng!";
             if (assemblyGame.PlacedCount == assemblyGame.TotalCount - 1)
-                return "Sắp xong rồi! Còn 1 mảnh nữa thôi!";
-            return "Cố lên bé ơi! Tiếp tục ghép nhé!";
+                return "Còn 1 mảnh cuối nữa thôi!";
+            return "Cố lên! Sắp xong trạm rồi!";
         }
 
         internal override void Prepare(Camera camera)
@@ -130,10 +206,11 @@ namespace RungChuongVang
             boothTarget.size = new Vector3(0.32f, 0.36f, 0.36f);
             boothTarget.enabled = false;
 
-            assemblyGame.Initialize(content, booth, camera, ghostSlotMaterial, boxPrefab);
+            assemblyGame.Initialize(content, booth, camera, ghostSlotMaterial, boxPrefab, transparentUnlitShader);
             assemblyGame.PartReleased += OnAssemblyPartChanged;
             assemblyGame.PartPlaced += OnAssemblyPartChanged;
             assemblyGame.PartDetached += OnAssemblyPartChanged;
+            assemblyGame.DragStateChanged += OnAssemblyDragStateChanged;
             assemblyGame.AssemblyCompleted += OnAssemblyCompleted;
 
             booth.gameObject.SetActive(false);
@@ -216,6 +293,12 @@ namespace RungChuongVang
             HintChanged?.Invoke(Hint);
         }
 
+        private void OnAssemblyDragStateChanged()
+        {
+            if (step == Step.AssembleBooth)
+                HintChanged?.Invoke(Hint);
+        }
+
         private void OnAssemblyCompleted()
         {
             if (step != Step.AssembleBooth) return;
@@ -246,6 +329,7 @@ namespace RungChuongVang
                 Bounds body = milo.bounds;
                 miloTarget.transform.SetPositionAndRotation(body.center, Quaternion.identity);
                 miloTarget.size = body.size * (1.08f / Mathf.Max(0.0001f, Stage.lossyScale.x));
+                UpdateGuideHand3D();
                 return;
             }
 
@@ -254,6 +338,8 @@ namespace RungChuongVang
                 paperWipe.Tick(dt);
                 if (booth && booth.gameObject.activeSelf)
                     assemblyGame.UpdateBoxDocking();
+                if (guideHand3D) guideHand3D.Hide();
+                assemblyGame.UpdateDragGhostPreview(false, 0f, 0f, activeCamera);
                 return;
             }
 
@@ -262,6 +348,7 @@ namespace RungChuongVang
                 TickAssembleInput();
                 TickPreviewOrbit();
                 assemblyGame.Tick(dt);
+                UpdateGuideHand3D();
                 return;
             }
 
@@ -269,7 +356,65 @@ namespace RungChuongVang
             {
                 TickAdmireGestures(dt);
                 assemblyGame.Tick(dt);
+                if (guideHand3D) guideHand3D.Hide();
+                assemblyGame.UpdateDragGhostPreview(false, 0f, 0f, activeCamera);
             }
+        }
+
+        private void EnsureGuideHand3D()
+        {
+            if (guideHand3D || !guideHandPrefab || !Stage) return;
+            guideHand3D = Instantiate(guideHandPrefab, Stage);
+            guideHand3D.name = "ARGuideHand3D_C1";
+            guideHand3D.HideImmediate();
+        }
+
+        private void UpdateGuideHand3D()
+        {
+            EnsureGuideHand3D();
+            if (!guideHand3D || !activeCamera) return;
+
+            Transform camTf = activeCamera.transform;
+            float camDist = Vector3.Distance(camTf.position, Stage ? Stage.position : transform.position);
+            float handScale = Mathf.Clamp(camDist * 0.56f, 0.26f, 0.62f);
+
+            if (step == Step.TapMilo && milo)
+            {
+                // Offset gently toward camera so fingertip kisses Milo's front cleanly without clipping inside mesh!
+                Vector3 miloPos = milo.bounds.center
+                    - camTf.forward * 0.036f
+                    - camTf.up * 0.008f;
+                guideHand3D.ShowTap(miloPos, activeCamera, handScale);
+                return;
+            }
+
+            if (step == Step.AssembleBooth && assemblyGame.TryGet3DGuideTarget(out AssemblyCueKind cue, out Vector3 fromW, out Vector3 toW))
+            {
+                if (cue == AssemblyCueKind.TapTarget)
+                {
+                    float boxDist = Vector3.Distance(camTf.position, fromW);
+                    float boxScale = Mathf.Clamp(boxDist * 0.56f, 0.24f, 0.52f);
+                    // Sit cleanly ON TOP of the cardboard box lid toward camera so the index finger NEVER clips into the box!
+                    Vector3 lidPos = fromW + camTf.up * 0.006f - camTf.forward * 0.022f;
+                    guideHand3D.ShowTap(lidPos, activeCamera, boxScale);
+                    assemblyGame.UpdateDragGhostPreview(false, 0f, 0f, activeCamera);
+                    return;
+                }
+                if (cue == AssemblyCueKind.DragPieceToSlot)
+                {
+                    Vector3 pullTowardCam = -camTf.forward * 0.028f;
+                    guideHand3D.ShowDrag(fromW + pullTowardCam, toW + pullTowardCam, activeCamera, handScale * 1.04f);
+                    assemblyGame.UpdateDragGhostPreview(
+                        guideHand3D.IsShowingDrag,
+                        guideHand3D.DragNormalizedTime,
+                        guideHand3D.CurrentAlpha,
+                        activeCamera);
+                    return;
+                }
+            }
+
+            guideHand3D.Hide();
+            assemblyGame.UpdateDragGhostPreview(false, 0f, 0f, activeCamera);
         }
 
         private void ResetAssembleInput()
@@ -625,10 +770,13 @@ namespace RungChuongVang
 
         private void OnDestroy()
         {
+            if (guideHand3D)
+                Destroy(guideHand3D.gameObject);
             paperWipe.Dispose();
             assemblyGame.PartReleased -= OnAssemblyPartChanged;
             assemblyGame.PartPlaced -= OnAssemblyPartChanged;
             assemblyGame.PartDetached -= OnAssemblyPartChanged;
+            assemblyGame.DragStateChanged -= OnAssemblyDragStateChanged;
             assemblyGame.AssemblyCompleted -= OnAssemblyCompleted;
             assemblyGame.Dispose();
         }

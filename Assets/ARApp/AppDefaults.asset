@@ -42,7 +42,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 1bfcb5179ce117a429f0c78d1886aa79, type: 3}
   - {fileID: 21300000, guid: fd84a810e5fc20945b53ee6743d9bf0a, type: 3}
   bookScanner: {fileID: 6165550306246493140, guid: e28086281e0e459499ffa556dfa091ea, type: 3}
-  previewChapter: 1
+  previewChapter: 0
   c2ProgressCarIcon: {fileID: 21300000, guid: 0d93b239110780e4dbcb81dce88fe87c, type: 3}
   c2ProgressGoalStar: {fileID: 21300000, guid: a9fd264979b328a45ba27115e25e69cb, type: 3}
   c2ProgressMilestoneGem: {fileID: 21300000, guid: a2f021eca6c76f9468a086f4ec254ee8, type: 3}

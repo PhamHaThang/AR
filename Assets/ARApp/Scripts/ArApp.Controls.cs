@@ -117,7 +117,9 @@ namespace RungChuongVang
             field.characterLimit = maxLength;
             field.caretColor = DeepGreen;
             field.customCaretColor = true;
+            field.caretWidth = 2;
             field.selectionColor = Pale;
+            inputRoot.gameObject.AddComponent<InputFieldTapHelper>().Initialize(field);
             return field;
         }
 
@@ -138,7 +140,16 @@ namespace RungChuongVang
                 field.inputType = show ? InputField.InputType.Standard : InputField.InputType.Password;
                 icon.sprite = show ? openEye : closed;
                 field.ForceLabelUpdate();
+                OnAuthPasswordToggled(page, field, show);
+                if (field.interactable && field.gameObject.activeInHierarchy)
+                {
+                    if (EventSystem.current != null)
+                        EventSystem.current.SetSelectedGameObject(field.gameObject);
+                    field.ActivateInputField();
+                    field.MoveTextEnd(false);
+                }
             });
+            RegisterPasswordToggleButton(field, toggle);
             icon.rectTransform.SetParent(toggle.transform, false);
             AppScreenLayout.Position(icon.rectTransform, (RectTransform)toggle.transform, new Rect(4, 4, 40, 40));
         }
@@ -939,9 +950,51 @@ namespace RungChuongVang
                 previewButton.onClick.AddListener(() => bookScanner?.RecognizePreview());
             }
             AddBack(screen);
-            scanGuide = Shape(root, "Hướng dẫn nhận diện", new Rect(77, 64, 309, 48),
-                new Color32(31, 26, 20, 204), 24, new Color32(255, 248, 234, 56), 1.5f).rectTransform;
-            messages[screen] = Label(scanGuide, "Trạng thái AR", new Rect(10, 0, 289, 48), "", 16, Cream, bold: true);
+            // Unified warm-cream 3D-bevel storybook pill matched 1:1 with the C1 & C2 in-game top HUD!
+            scanGuide = new GameObject("Hướng dẫn nhận diện", typeof(RectTransform)).GetComponent<RectTransform>();
+            scanGuide.SetParent(root, false);
+            scanGuide.anchorMin = new Vector2(0f, 1f);
+            scanGuide.anchorMax = new Vector2(1f, 1f);
+            scanGuide.pivot = new Vector2(0.5f, 1f);
+            scanGuide.offsetMin = new Vector2(68f, -108f);
+            scanGuide.offsetMax = new Vector2(-12f, -58f);
+
+            var guideAmb = new GameObject("Bóng mềm", typeof(RectTransform)).AddComponent<UiShape>();
+            guideAmb.transform.SetParent(scanGuide, false);
+            AppScreenLayout.Stretch(guideAmb.rectTransform, new Vector2(2f, -7f), new Vector2(-2f, -2f));
+            guideAmb.color = ThinkingAmbientShadow;
+            guideAmb.radius = 22f;
+            guideAmb.raycastTarget = false;
+
+            var guideBevel = new GameObject("Bóng nổi 3D", typeof(RectTransform)).AddComponent<UiShape>();
+            guideBevel.transform.SetParent(scanGuide, false);
+            AppScreenLayout.Stretch(guideBevel.rectTransform, new Vector2(0f, -4f), new Vector2(0f, -4f));
+            guideBevel.color = SettingsShadow;
+            guideBevel.radius = 22f;
+            guideBevel.raycastTarget = false;
+
+            var guideFace = new GameObject("Nền hướng dẫn", typeof(RectTransform)).AddComponent<UiShape>();
+            guideFace.transform.SetParent(scanGuide, false);
+            AppScreenLayout.Stretch(guideFace.rectTransform);
+            guideFace.color = Cream;
+            guideFace.border = CardBorder;
+            guideFace.borderWidth = 1.5f;
+            guideFace.radius = 22f;
+            guideFace.raycastTarget = false;
+
+            var statusText = new GameObject("Trạng thái AR", typeof(RectTransform)).AddComponent<Text>();
+            statusText.transform.SetParent(scanGuide, false);
+            AppScreenLayout.Stretch(statusText.rectTransform, new Vector2(15f, 0f), new Vector2(-15f, 0f));
+            statusText.font = boldFont ? boldFont : bodyFont;
+            statusText.fontSize = 15;
+            statusText.resizeTextForBestFit = true;
+            statusText.resizeTextMinSize = 12;
+            statusText.resizeTextMaxSize = 15;
+            statusText.fontStyle = FontStyle.Bold;
+            statusText.alignment = TextAnchor.MiddleCenter;
+            statusText.color = Ink;
+            statusText.raycastTarget = false;
+            messages[screen] = statusText;
             TextButton(ScreenId.StickerPrize, "sticker-ok", "OK", () => Open(ScreenId.Stickers, true));
             AddBack(ScreenId.StickerPrize);
         }
@@ -1025,11 +1078,17 @@ namespace RungChuongVang
         }
 
         private IGuidedBookPage guidedPage;
+        private IAssemblyGuidedPage assemblyPage;
         private IThinkingMeterPage thinkingPage;
 
         private void ShowChapterHint(string hint)
         {
             if (thinkingPage != null) return;
+            if (assemblyPage != null)
+            {
+                SetChapterOneHint(hint);
+                return;
+            }
             ShowMessage(ScreenId.Scan, hint);
         }
 
@@ -1047,6 +1106,7 @@ namespace RungChuongVang
                 thinkingPage.DragGuideChanged -= SetChapterTwoDragGuide;
             }
             guidedPage = page as IGuidedBookPage;
+            assemblyPage = page as IAssemblyGuidedPage;
             thinkingPage = page as IThinkingMeterPage;
             bool visible = page != null;
             scanOverlay.gameObject.SetActive(!visible);
@@ -1054,6 +1114,7 @@ namespace RungChuongVang
             if (!visible)
             {
                 ShowRewardBanner(false);
+                ShowChapterOneHud(false);
                 ShowChapterTwoHud(false);
                 ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
             }
@@ -1061,7 +1122,7 @@ namespace RungChuongVang
             {
                 guidedPage.HintChanged += ShowChapterHint;
                 guidedPage.RewardReadyChanged += OnGuidedRewardReady;
-                if (thinkingPage == null)
+                if (thinkingPage == null && assemblyPage == null)
                 {
                     scanGuide.gameObject.SetActive(true);
                     ShowChapterHint(guidedPage.Hint);
@@ -1070,9 +1131,16 @@ namespace RungChuongVang
                 else
                 {
                     scanGuide.gameObject.SetActive(false);
-                    ShowRewardBanner(false);
+                    if (assemblyPage != null)
+                        ShowRewardBanner(guidedPage.IsRewardReady, guidedPage.RewardCaption);
+                    else
+                        ShowRewardBanner(false);
                 }
             }
+            if (assemblyPage != null)
+                ShowChapterOneHud(true, assemblyPage.Hint);
+            else
+                ShowChapterOneHud(false);
             if (thinkingPage != null)
             {
                 thinkingPage.ThinkingChanged += OnThinkingChanged;
@@ -1108,8 +1176,10 @@ namespace RungChuongVang
                 thinkingPage.DragGuideChanged -= SetChapterTwoDragGuide;
             }
             guidedPage = null;
+            assemblyPage = null;
             thinkingPage = null;
             ShowRewardBanner(false);
+            ShowChapterOneHud(false);
             ShowChapterTwoHud(false);
             if (scanStart != null)
             {
@@ -1321,6 +1391,41 @@ namespace RungChuongVang
                 color.a = Mathf.Clamp01(1.35f - 0.35f * distance) * Mathf.Clamp01((3.6f - distance) / 0.6f);
                 label.color = color;
             }
+        }
+    }
+
+    /// <summary>
+    /// Ensures legacy uGUI InputField always activates immediately on pointer-down, even when
+    /// already selected-but-deactivated or when slight pointer jitter exceeds pixelDragThreshold.
+    /// </summary>
+    internal sealed class InputFieldTapHelper : MonoBehaviour, IPointerDownHandler, IPointerClickHandler
+    {
+        private InputField field;
+
+        public void Initialize(InputField target) => field = target;
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left)
+                return;
+            EnsureActive();
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left)
+                return;
+            EnsureActive();
+        }
+
+        private void EnsureActive()
+        {
+            if (field == null || !field.interactable || !field.isActiveAndEnabled)
+                return;
+            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != field.gameObject)
+                EventSystem.current.SetSelectedGameObject(field.gameObject);
+            if (!field.isFocused)
+                field.ActivateInputField();
         }
     }
 }

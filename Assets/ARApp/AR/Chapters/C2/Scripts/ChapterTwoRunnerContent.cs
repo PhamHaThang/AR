@@ -34,8 +34,8 @@ namespace RungChuongVang
 
         [Header("Gameplay Tuning")]
         [SerializeField, Min(5)] private int maxThinkingLevel = 10;
-        [SerializeField] private float baseSpeed = 3.5f;
-        [SerializeField] private float maxSpeed = 6.5f;
+        [SerializeField] private float baseSpeed = 3.8f;
+        [SerializeField] private float maxSpeed = 7.0f;
 
         // Trimmed road mesh is 19.0m wide (11m dirt road + 4m grass edges) x 20.0m long per segment.
         // Scaled to fill the 0.22m x 0.27m AR book page with a generous playable road (~58% width):
@@ -2751,10 +2751,11 @@ namespace RungChuongVang
             //   Stage 2 (6..8/10): 5.9..6.3 (fun fast forest cruise)
             //   Stage 3 (9/10):    7.0      (exciting final sprint, still wide & fair!)
             int stage = thinkingLevel >= 9 ? 3 : thinkingLevel >= 6 ? 2 : thinkingLevel >= 3 ? 1 : 0;
-            float stageSpeed = stage == 0 ? Mathf.Lerp(3.8f, 4.1f, thinkingLevel / 2f)
-                : stage == 1 ? Mathf.Lerp(4.8f, 5.2f, (thinkingLevel - 3) / 2f)
-                : stage == 2 ? Mathf.Lerp(5.9f, 6.3f, (thinkingLevel - 6) / 2f)
-                : 7.0f;
+            float speedFrac = stage == 0 ? Mathf.Lerp(0.00f, 0.095f, thinkingLevel / 2f)
+                : stage == 1 ? Mathf.Lerp(0.312f, 0.438f, (thinkingLevel - 3) / 2f)
+                : stage == 2 ? Mathf.Lerp(0.656f, 0.781f, (thinkingLevel - 6) / 2f)
+                : 1.00f;
+            float stageSpeed = Mathf.Lerp(baseSpeed, maxSpeed, speedFrac);
 
             float boostPitch = 0f;
             if (milestoneBoostTimer > 0f)

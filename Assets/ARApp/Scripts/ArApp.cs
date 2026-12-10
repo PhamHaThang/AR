@@ -292,7 +292,9 @@ namespace RungChuongVang
             UpdatePrizeIdle();
             UpdateTabChange();
             UpdateMicroAnims();
+            UpdateAuthMascot();
             UpdateTollBoothRewardMotion();
+            UpdateChapterOneHud();
             UpdateChapterTwoHud();
         }
 
@@ -323,6 +325,13 @@ namespace RungChuongVang
             canvasScaler.referenceResolution = new Vector2(Width * size.x / safe.width, AppScreenLayout.MinimumHeight);
             viewport.localScale = Vector3.one;
             deviceBackground.enabled = size.x <= size.y;
+            if (EventSystem.current != null)
+            {
+                int dragPx = Screen.dpi > 0f
+                    ? Mathf.RoundToInt(Screen.dpi * 0.12f)
+                    : Mathf.RoundToInt(size.x * 0.025f);
+                EventSystem.current.pixelDragThreshold = Mathf.Clamp(dragPx, 14, 36);
+            }
 
             // The design already reserves room for the status bar and the home gesture.
             float top = Mathf.Max(0, (size.y - safe.yMax) / pixelsPerUnit - 46);

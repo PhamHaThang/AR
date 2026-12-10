@@ -42,6 +42,8 @@ namespace RungChuongVang
         private float thinkingShakeTimer;
         private float thinkingHudTime;
         private float dragGuideAnimTime;
+        private float dragGuideVis;
+        private float dragGuideDelay;
 
         private static readonly Color ThinkingTrackGroove = new Color32(224, 241, 250, 255);
         private static readonly Color ThinkingTrackBorder = new Color32(194, 223, 240, 255);
@@ -348,8 +350,8 @@ namespace RungChuongVang
             dragHandKnob.SetParent(dragGuideRoot, false);
             dragHandKnob.anchorMin = new Vector2(0.5f, 1f);
             dragHandKnob.anchorMax = new Vector2(0.5f, 1f);
-            dragHandKnob.pivot = new Vector2(0.42f, 0.84f); // Pivot right at index fingertip!
-            dragHandKnob.sizeDelta = new Vector2(44f, 44f);
+            dragHandKnob.pivot = new Vector2(0.37f, 0.88f); // Pivot right at index fingertip!
+            dragHandKnob.sizeDelta = new Vector2(48f, 48f);
             dragHandKnob.anchoredPosition = new Vector2(0f, -20f);
 
             Sprite handSprite = defaults ? defaults.c2DragHandIcon : null;
@@ -429,6 +431,8 @@ namespace RungChuongVang
             if (!show)
             {
                 dragGuideActive = false;
+                dragGuideVis = 0f;
+                dragGuideDelay = 0f;
                 if (thinkingHudRoot != null) thinkingHudRoot.gameObject.SetActive(false);
                 if (dragGuideRoot != null) dragGuideRoot.gameObject.SetActive(false);
                 return;
@@ -494,12 +498,19 @@ namespace RungChuongVang
             if (!dragGuideRoot) return;
             if (dragGuideActive)
             {
-                dragGuideAnimTime = 0f;
-                dragGuideRoot.gameObject.SetActive(true);
+                if (!dragGuideRoot.gameObject.activeSelf)
+                {
+                    dragGuideAnimTime = 0f;
+                    dragGuideVis = 0f;
+                    dragGuideDelay = 0.35f;
+                    if (dragGuideGroup) dragGuideGroup.alpha = 0f;
+                    dragGuideRoot.anchoredPosition = new Vector2(0f, 10f);
+                    dragGuideRoot.gameObject.SetActive(true);
+                }
             }
             else
             {
-                dragGuideRoot.gameObject.SetActive(false);
+                dragGuideDelay = 0f;
             }
         }
 
@@ -623,13 +634,43 @@ namespace RungChuongVang
                 thinkingBarBox.anchoredPosition = Vector2.zero;
             }
 
+            // Smooth UX fade-in/out & gentle upward glide for the C2 drag guide card
+            if (dragGuideRoot && (dragGuideActive || dragGuideVis > 0.001f))
+            {
+                if (dragGuideActive)
+                {
+                    if (dragGuideDelay > 0f)
+                    {
+                        dragGuideDelay = Mathf.Max(0f, dragGuideDelay - dt);
+                    }
+                    else
+                    {
+                        dragGuideVis = Mathf.MoveTowards(dragGuideVis, 1f, dt / 0.50f);
+                    }
+                }
+                else
+                {
+                    dragGuideVis = Mathf.MoveTowards(dragGuideVis, 0f, dt / 0.25f);
+                }
+
+                float ease = 1f - Mathf.Pow(1f - Mathf.Clamp01(dragGuideVis), 3f);
+                if (dragGuideGroup) dragGuideGroup.alpha = dragGuideVis * dragGuideVis * (3f - 2f * dragGuideVis);
+                dragGuideRoot.anchoredPosition = new Vector2(0f, Mathf.Lerp(10f, 24f, ease));
+
+                if (!dragGuideActive && dragGuideVis <= 0.002f)
+                {
+                    dragGuideVis = 0f;
+                    dragGuideRoot.gameObject.SetActive(false);
+                }
+            }
+
             // Animate illustrated storybook drag hand, dynamic trail ribbon & responsive side arrows (level 0)
-            if (dragGuideActive && dragHandKnob)
+            if (dragGuideRoot && dragGuideRoot.gameObject.activeSelf && dragGuideVis > 0.01f && dragHandKnob)
             {
                 dragGuideAnimTime += dt;
-                float sway = Mathf.Sin(dragGuideAnimTime * 2.5f);
+                float sway = Mathf.Sin(dragGuideAnimTime * 1.45f);
                 float xOff = sway * 58f;
-                float dip = Mathf.Cos(dragGuideAnimTime * 5.0f) * 1.5f;
+                float dip = Mathf.Cos(dragGuideAnimTime * 2.90f) * 1.5f;
                 dragHandKnob.anchoredPosition = new Vector2(xOff, -20f + dip);
                 dragHandKnob.localRotation = Quaternion.Euler(0f, 0f, -sway * 10f);
                 float press = 1f + (1f - Mathf.Abs(sway)) * 0.06f;
