@@ -80,15 +80,20 @@ namespace RungChuongVang
                 Action advance = page.screen == ScreenId.OnboardingStickers
                     ? () => FinishOnboarding(false) : () => Open(page.next);
                 TextButton(page.screen, page.advanceId, "Tiếp tục", advance);
-                var skip = Hit(page.screen, "Bỏ qua", 322, 51, 70, 48, () => FinishOnboarding(true));
-                skip.GetComponent<ControlFeedback>().enabled = false;
-                skip.targetGraphic = GetGraphic<Text>(page.screen, page.skipId);
-                var colors = skip.colors;
-                colors.highlightedColor = colors.selectedColor = new Color32(186, 186, 186, 255);
-                colors.pressedColor = new Color32(138, 138, 138, 255);
-                colors.fadeDuration = 0.09f;
-                skip.colors = colors;
-                skip.transition = Selectable.Transition.ColorTint;
+
+                // Redesigned tactile storybook pill button for "Bỏ qua" across all 3 onboarding screens:
+                // Warm cream capsule + delicate sage border + 3px 3D bevel + bold olive label & chevron,
+                // using FigmaTextButton for silky physical press-down feedback!
+                var oldSkipText = GetGraphic<Text>(page.screen, page.skipId);
+                if (oldSkipText != null)
+                    oldSkipText.gameObject.SetActive(false);
+
+                RectTransform skipVisual = Place(Root(page.screen), "Nút bỏ qua", new Rect(286, 56, 100, 39));
+                Shape(skipVisual, "Bóng", new Rect(0, 3, 100, 36), new Color32(182, 208, 126, 255), 18);
+                Shape(skipVisual, "Mặt nút", new Rect(0, 0, 100, 36), new Color32(255, 251, 241, 255),
+                    18, new Color32(184, 216, 114, 255), 2f);
+                Label(skipVisual, "Nhãn", new Rect(0, -1, 100, 36), "Bỏ qua  ›", 14, DeepGreen, heading: true);
+                TextButton(skipVisual, "Bỏ qua", () => FinishOnboarding(true));
             }
 
             TextButton(ScreenId.Welcome, "welcome-create", "Tạo tài khoản", () => Open(ScreenId.Register));
