@@ -588,7 +588,7 @@ MonoBehaviour:
   carModelAsset: {fileID: 919132149155446097, guid: 6d18ad000bb42404fb435c5bc58c595b, type: 3}
   roadModelAsset: {fileID: 919132149155446097, guid: 5ef7c58f40e990c4c8536620ef9f78dc, type: 3}
   propsModelAsset: {fileID: 919132149155446097, guid: db090b912b0a923428c79f6372de2ae8, type: 3}
-  doldrumsTreesAsset: {fileID: 919132149155446097, guid: 074f8c82f3034d84aafc03db6c2a0083, type: 3}
+  doldrumsTreesAsset: {fileID: 0}
   lettersModelAsset: {fileID: 919132149155446097, guid: c44d1f2f91f6a3f49954cae1d6313a72, type: 3}
   pineGhibliDiffuse: {fileID: 2800000, guid: e5623e10f4834ef4a86b8f5c80d8c7bd, type: 3}
   dioramaClipShader: {fileID: 4800000, guid: 81f6199f4c353a0419b10dbfa6e7e66d, type: 3}
