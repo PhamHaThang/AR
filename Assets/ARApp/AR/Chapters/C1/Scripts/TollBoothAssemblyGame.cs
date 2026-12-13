@@ -139,6 +139,7 @@ namespace RungChuongVang
         private readonly List<Sparkle> sparkles = new();
         private readonly List<SnapRing> snapRings = new();
         private readonly List<Material> boxMaterials = new();
+        private readonly List<Renderer> boxRenderers = new();
         private readonly List<Material> dragPreviewMaterials = new();
         private GameObject dragPreviewRoot;
         private Renderer[] dragPreviewRenderers;
@@ -299,6 +300,7 @@ namespace RungChuongVang
 
         private void BuildArBox(GameObject customBoxPrefab)
         {
+            boxRenderers.Clear();
             // Parent under C1_6_Milo (inside Stage) so losing AR tracking hides the box automatically.
             Transform stageRoot = contentRoot.parent && contentRoot.parent.parent
                 ? contentRoot.parent.parent.parent ?? contentRoot.parent.parent
@@ -319,6 +321,7 @@ namespace RungChuongVang
             {
                 BuildPlaceholderCardboardBox(arBoxVisual);
             }
+            boxRenderers.AddRange(arBoxVisual.GetComponentsInChildren<Renderer>(true));
 
             // Generous tap collider centered on the sleek unit-sized Y-up box so thumb taps never miss.
             arBoxCollider = arBoxRoot.AddComponent<BoxCollider>();
@@ -657,13 +660,62 @@ namespace RungChuongVang
         }
 
         /// <summary>
-        /// Checks whether a ray hits the 3D AR box (to open/pop out parts).
+        /// Checks whether a ray or screen tap hits the 3D AR box (including open flaps &amp; thumb tolerance).
         /// </summary>
-        internal bool RaycastBox(Ray ray)
+        internal bool RaycastBox(Ray ray, Vector2 screenPos)
         {
             if (!IsActive || admiring || !arBoxRoot || !arBoxRoot.activeInHierarchy || !arBoxCollider || !arBoxCollider.enabled)
                 return false;
-            return arBoxCollider.Raycast(ray, out _, 15f);
+
+            PositionBoxAtPhoneBottom();
+            Physics.SyncTransforms();
+
+            if (arBoxCollider.Raycast(ray, out _, 15f))
+                return true;
+
+            if (arCamera)
+            {
+                float minX = float.MaxValue, maxX = float.MinValue;
+                float minY = float.MaxValue, maxY = float.MinValue;
+                bool hasProjected = false;
+
+                for (int i = 0; i < boxRenderers.Count; i++)
+                {
+                    var r = boxRenderers[i];
+                    if (!r || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                    AccumulateScreenBounds(r.bounds, ref minX, ref maxX, ref minY, ref maxY, ref hasProjected);
+                }
+                if (!hasProjected)
+                    AccumulateScreenBounds(arBoxCollider.bounds, ref minX, ref maxX, ref minY, ref maxY, ref hasProjected);
+
+                if (hasProjected)
+                {
+                    float minScreen = Mathf.Max(200f, Mathf.Min(arCamera.pixelWidth, arCamera.pixelHeight));
+                    float pad = Mathf.Max(34f, minScreen * 0.045f);
+                    if (screenPos.x >= minX - pad && screenPos.x <= maxX + pad &&
+                        screenPos.y >= minY - pad && screenPos.y <= maxY + pad)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private void AccumulateScreenBounds(Bounds b, ref float minX, ref float maxX, ref float minY, ref float maxY, ref bool any)
+        {
+            Vector3 c = b.center;
+            Vector3 e = b.extents;
+            for (int ix = -1; ix <= 1; ix += 2)
+                for (int iy = -1; iy <= 1; iy += 2)
+                    for (int iz = -1; iz <= 1; iz += 2)
+                    {
+                        Vector3 sp = arCamera.WorldToScreenPoint(new Vector3(c.x + e.x * ix, c.y + e.y * iy, c.z + e.z * iz));
+                        if (sp.z <= 0.01f) continue;
+                        any = true;
+                        if (sp.x < minX) minX = sp.x;
+                        if (sp.x > maxX) maxX = sp.x;
+                        if (sp.y < minY) minY = sp.y;
+                        if (sp.y > maxY) maxY = sp.y;
+                    }
         }
 
         /// <summary>
@@ -673,11 +725,14 @@ namespace RungChuongVang
         {
             if (!IsActive || admiring) return;
 
+            isActivelyRotatingBooth = false;
+            admireYawVelocity = 0f;
             boxBouncing = true;
             boxBounceTimer = 0f;
             tutorialIdleTimer = 0f;
             dropReCoachCooldown = 0f;
             TryHaptic();
+            ArAudioManager.Instance?.PlayC1BoxPop();
 
             bool firstOpen = !boxOpened;
             if (firstOpen)
@@ -903,7 +958,12 @@ namespace RungChuongVang
                 PlacedCount = Mathf.Max(0, PlacedCount - 1);
                 part.GhostRoot.SetActive(true);
                 TryHaptic();
+                ArAudioManager.Instance?.PlayC1PieceDetach();
                 PartDetached?.Invoke(index);
+            }
+            else
+            {
+                ArAudioManager.Instance?.PlayC1PieceGrab();
             }
 
             dragIndex = index;
@@ -999,6 +1059,7 @@ namespace RungChuongVang
             bounceTimer = 0f;
             SpawnSparkles(new Vector3(0f, 0f, 0.16f), 14, 0.18f);
             TryHaptic();
+            ArAudioManager.Instance?.PlayC1MiloTap();
         }
 
         internal void SetBoothRotating(bool active)
@@ -1129,6 +1190,7 @@ namespace RungChuongVang
                     {
                         snapZonePopTimer = 0.18f;
                         TryHaptic();
+                        ArAudioManager.Instance?.PlayC1SnapZone();
                     }
                     RefreshGhostHighlights();
                     DragStateChanged?.Invoke();
@@ -1448,6 +1510,7 @@ namespace RungChuongVang
             // Restore the original crisp colorful star sparkle burst on every piece snap!
             SpawnSparkles(part.TargetLocalPos, 10, part.VisualRadius * 0.7f);
             TryHaptic();
+            ArAudioManager.Instance?.PlayC1PieceSnap(PlacedCount, parts.Count);
             PartPlaced?.Invoke(part.Index);
 
             if (PlacedCount >= parts.Count)

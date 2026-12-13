@@ -601,6 +601,7 @@ namespace RungChuongVang
             {
                 if (coins < cost)
                 {
+                    ArAudioManager.Instance?.PlayErrorShake();
                     ShowMessage(ScreenId.Wardrobe, "Bé chưa có đủ xu để mua áo này.");
                     return;
                 }
@@ -609,6 +610,7 @@ namespace RungChuongVang
             }
             wornOutfit = chosenOutfit;
             SaveAccount();
+            ArAudioManager.Instance?.PlayWardrobeEquip();
             Back();
         }
 
@@ -713,12 +715,13 @@ namespace RungChuongVang
             var screen = ScreenId.Settings;
             AddBack(screen);
             settingsPhone = GetGraphic<Text>(screen, "settings-phone");
-            BindSlider("Nhạc nền", defaults.music, value => AudioListener.volume = value);
-            BindSlider("Âm thanh AR", defaults.arVolume);
-            BindSlider("Hiệu ứng âm thanh", defaults.effects);
+            var audio = ArAudioManager.Ensure(defaults);
+            BindSlider("Nhạc nền", defaults.music, value => audio.SetMusicVolume(value));
+            BindSlider("Âm thanh AR", defaults.arVolume, value => audio.SetArVolume(value));
+            BindSlider("Hiệu ứng âm thanh", defaults.effects, value => audio.SetEffectsVolume(value));
             BindSlider("Cỡ chữ", defaults.textSize, ApplyTextSize);
             BindToggle("Rung", defaults.vibration);
-            BindToggle("Phản hồi chạm", defaults.touchFeedback);
+            BindToggle("Phản hồi chạm", defaults.touchFeedback, on => audio.SetTouchFeedback(on));
             TextButton(screen, "3635:8191", "Đổi số điện thoại", ChangePhone);
             TextButton(screen, "3635:8199", "Đổi mật khẩu", ChangePassword);
             Hit(screen, "Đăng xuất", 132, 750, 138, 48, () =>
@@ -801,7 +804,7 @@ namespace RungChuongVang
             knob.anchoredPosition = new Vector2(initial ? 37 : 15, -15);
         }
 
-        private void BindToggle(string name, bool initial)
+        private void BindToggle(string name, bool initial, Action<bool> changed = null)
         {
             Transform root = ViewFor(ScreenId.Settings).content.Find(name);
             var toggle = root.GetComponent<Toggle>();
@@ -809,11 +812,13 @@ namespace RungChuongVang
             var knob = (RectTransform)root.Find("Nút trắng");
             string key = Prefs + "Settings." + name;
             toggle.SetIsOnWithoutNotify(PlayerPrefs.GetInt(key, initial ? 1 : 0) == 1);
+            changed?.Invoke(toggle.isOn);
             Refresh(toggle.isOn, instant: true);
             toggle.onValueChanged.AddListener(on =>
             {
                 Refresh(on, instant: false);
                 PlayerPrefs.SetInt(key, on ? 1 : 0);
+                changed?.Invoke(on);
                 if (on && Application.isMobilePlatform)
                     Handheld.Vibrate();
                 PlayerPrefs.Save();
@@ -1094,6 +1099,7 @@ namespace RungChuongVang
 
         private void OnPageVisibilityChanged(BookPageContent page)
         {
+            bool wasVisible = scanOverlay != null && !scanOverlay.gameObject.activeSelf;
             if (guidedPage != null)
             {
                 guidedPage.HintChanged -= ShowChapterHint;
@@ -1111,12 +1117,21 @@ namespace RungChuongVang
             bool visible = page != null;
             scanOverlay.gameObject.SetActive(!visible);
             scanGuide.gameObject.SetActive(!visible);
+            var audio = ArAudioManager.Instance;
             if (!visible)
             {
+                audio?.StopArLoops();
+                audio?.StopVoice();
+                if (current == ScreenId.Scan)
+                    audio?.PlayBgm(ArAudioManager.BgmTrack.ScanAmbient, 0.5f);
                 ShowRewardBanner(false);
                 ShowChapterOneHud(false);
                 ShowChapterTwoHud(false);
                 ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
+            }
+            else if (!wasVisible)
+            {
+                audio?.PlayScanFound();
             }
             if (guidedPage != null)
             {
@@ -1138,11 +1153,16 @@ namespace RungChuongVang
                 }
             }
             if (assemblyPage != null)
+            {
+                audio?.PlayBgm(ArAudioManager.BgmTrack.C1Workshop, 0.5f);
                 ShowChapterOneHud(true, assemblyPage.Hint);
+            }
             else
                 ShowChapterOneHud(false);
             if (thinkingPage != null)
             {
+                audio?.PlayBgm(ArAudioManager.BgmTrack.C2Forest, 0.5f);
+                audio?.SetChapterTwoForestBlend(thinkingPage.ThinkingLevel / (float)Mathf.Max(1, thinkingPage.MaxThinkingLevel));
                 thinkingPage.ThinkingChanged += OnThinkingChanged;
                 thinkingPage.DragGuideChanged += SetChapterTwoDragGuide;
                 ShowChapterTwoHud(true, thinkingPage.ThinkingLevel, thinkingPage.MaxThinkingLevel, thinkingPage.ShowDragGuide);
@@ -1165,6 +1185,8 @@ namespace RungChuongVang
 
         private void StopCamera()
         {
+            ArAudioManager.Instance?.StopArLoops();
+            ArAudioManager.Instance?.StopVoice();
             if (guidedPage != null)
             {
                 guidedPage.HintChanged -= ShowChapterHint;

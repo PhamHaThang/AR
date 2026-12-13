@@ -338,6 +338,7 @@ namespace RungChuongVang
 
         private void Back()
         {
+            ArAudioManager.Instance?.PlayBack();
             if (notice != null)
             {
                 CloseNotice();
@@ -386,6 +387,33 @@ namespace RungChuongVang
             currentFrame = Time.frameCount;
             if (messages.TryGetValue(screen, out Text message))
                 message.text = "";
+
+            var audio = ArAudioManager.Instance;
+            if (audio != null)
+            {
+                if (tabArtwork.ContainsKey(previous) && tabArtwork.ContainsKey(screen) && previous != screen)
+                    audio.PlayTabSwitch();
+                switch (screen)
+                {
+                    case ScreenId.Intro:
+                        audio.PlayBgm(ArAudioManager.BgmTrack.MenuCalm, 0.8f);
+                        audio.PlayIntroSparkle();
+                        break;
+                    case ScreenId.Quiz:
+                        audio.PlayBgm(ArAudioManager.BgmTrack.Quiz, 0.45f);
+                        break;
+                    case ScreenId.GrandPrize:
+                        audio.PlayBgm(ArAudioManager.BgmTrack.MenuCalm, 0.5f);
+                        audio.PlayGrandPrizeBell();
+                        break;
+                    case ScreenId.Scan:
+                        audio.PlayBgm(ArAudioManager.BgmTrack.ScanAmbient, 0.5f);
+                        break;
+                    default:
+                        audio.PlayBgm(ArAudioManager.BgmTrack.MenuCalm, 0.6f);
+                        break;
+                }
+            }
 
             switch (screen)
             {
@@ -518,6 +546,7 @@ namespace RungChuongVang
                 authErrorLabel.enabled = true;
             }
             PlayWiggle(face.rectTransform, 5f, 0.24f);
+            ArAudioManager.Instance?.PlayErrorShake();
             OnAuthMascotError();
             return true;
         }
@@ -623,11 +652,13 @@ namespace RungChuongVang
         {
             if (chosenAnswer != 1)
             {
+                ArAudioManager.Instance?.PlayQuizResult(false);
                 ShowMessage(ScreenId.Quiz, chosenAnswer < 0 ? "Chọn một đáp án nhé." : "Thử chọn đáp án khác nhé!");
                 if (chosenAnswer >= 0 && chosenAnswer < quizChoices.Length)
                     PlayWiggle((RectTransform)quizChoices[chosenAnswer].face.transform.parent, 6f, 0.26f);
                 return;
             }
+            ArAudioManager.Instance?.PlayQuizResult(true);
             if (activeAccount != null && !activeAccount.quizComplete)
             {
                 coins += defaults.quizReward;

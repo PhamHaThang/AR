@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bcaf8d6cfa1a8f846bb0a1d58eee4884, type: 3}
+  m_Name: ArAudioBank
+  m_EditorClassIdentifier: Assembly-CSharp::RungChuongVang.ArAudioBank
+  bgmMenuCalm: {fileID: 0}
+  bgmScanAmbient: {fileID: 0}
+  bgmC1Workshop: {fileID: 0}
+  bgmC2Mysterious: {fileID: 0}
+  bgmC2Sunny: {fileID: 0}
+  bgmQuiz: {fileID: 0}
+  sfxButtonTap: {fileID: 0}
+  sfxBack: {fileID: 0}
+  sfxTabSwitch: {fileID: 0}
+  sfxIntroSparkle: {fileID: 0}
+  sfxErrorShake: {fileID: 0}
+  sfxWardrobeEquip: {fileID: 0}
+  sfxStickerUnlock: {fileID: 0}
+  sfxGrandPrizeBell: {fileID: 0}
+  sfxQuizCorrect: {fileID: 0}
+  sfxQuizWrong: {fileID: 0}
+  sfxScanFound: {fileID: 0}
+  sfxC1MiloTap: {fileID: 0}
+  sfxC1PaperWhoosh: {fileID: 0}
+  sfxC1BoxPop: {fileID: 0}
+  sfxC1PieceGrab: {fileID: 0}
+  sfxC1SnapZone: {fileID: 0}
+  sfxC1PieceSnap: {fileID: 0}
+  sfxC1PieceDetach: {fileID: 0}
+  sfxC1Complete: {fileID: 0}
+  sfxC2EngineLoop: {fileID: 0}
+  sfxC2LetterCollect: {fileID: 0}
+  sfxC2ObstacleHit: {fileID: 0}
+  sfxC2Milestone: {fileID: 0}
+  sfxC2WinBell: {fileID: 0}
+  voiceScanPrompt: {fileID: 0}
+  voiceC1TapMilo: {fileID: 0}
+  voiceC1TapBox: {fileID: 0}
+  voiceC1DragPiece: {fileID: 0}
+  voiceC1Complete: {fileID: 0}
+  voiceC2Guide: {fileID: 0}
+  voiceC2Milestone: {fileID: 0}
+  voiceC2Complete: {fileID: 0}
+  voiceQuizCorrect: {fileID: 0}
+  voiceQuizRetry: {fileID: 0}
+  voicePraise: []
+  voiceEncourage: []

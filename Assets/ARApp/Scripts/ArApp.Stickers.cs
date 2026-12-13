@@ -48,6 +48,7 @@ namespace RungChuongVang
             GetGraphic<Text>(screen, "3342:11359").text = earned ? "STICKER MỚI" : "ĐÃ SƯU TẬP";
             GetGraphic<Text>(screen, "3342:11360").text = StickerNames[index];
             GetGraphic<Text>(screen, "3342:11361").text = message;
+            ArAudioManager.Instance?.PlayStickerUnlock();
             Replace(screen);
         }
 

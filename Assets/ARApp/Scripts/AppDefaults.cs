@@ -65,6 +65,9 @@ namespace RungChuongVang
         public Sprite c2DragHandIcon;
         public Sprite c2SwipeArrowIcon;
 
+        [Header("Âm thanh & Giọng đọc")]
+        [InspectorName("Kho âm thanh (BGM / SFX / Voice)")] public ArAudioBank audioBank;
+
 #if UNITY_EDITOR
         public bool HasValidDemoPhone => ArApp.NormalizePhone(demoPhone) != null;
 

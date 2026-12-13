@@ -270,6 +270,7 @@ namespace RungChuongVang
                 preview.gameObject.SetActive(false);
             for (int i = 0; i < views.Length; i++)
                 views[i].root.gameObject.SetActive(i == (int)current);
+            ArAudioManager.Ensure(defaults);
             BindControls();
             UpdateSafeArea();
             BindEntranceMotion();
@@ -545,6 +546,7 @@ namespace RungChuongVang
         {
             SetOpacity(pressedAlpha);
             if (useScale) targetScale = 0.94f;
+            ArAudioManager.Instance?.PlayButtonTap();
         }
         public void OnPointerUp(PointerEventData eventData)
         {
