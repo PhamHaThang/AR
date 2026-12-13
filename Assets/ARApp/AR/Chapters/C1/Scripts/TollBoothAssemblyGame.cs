@@ -178,6 +178,7 @@ namespace RungChuongVang
         private float boothRecoilTimer;
         private float tutorialIdleTimer;
         private float dropReCoachCooldown;
+        private bool isActivelyRotatingBooth;
         private Vector2 dragScreenPos;
         private Vector2 prevDragScreenPos;
         private Vector2 dragVelocity;
@@ -203,6 +204,7 @@ namespace RungChuongVang
         internal bool IsActive { get; private set; }
         internal bool IsDragging => dragIndex >= 0;
         internal bool IsDragInSnapZone => dragIndex >= 0 && dragInSnapZone;
+        internal bool IsRotatingBooth => isActivelyRotatingBooth || (!admiring && Mathf.Abs(admireYawVelocity) > 12f);
 
         internal event Action<int> PartReleased;
         internal event Action<int> PartPlaced;
@@ -586,6 +588,7 @@ namespace RungChuongVang
             boothRecoilTimer = 0f;
             tutorialIdleTimer = 0f;
             dropReCoachCooldown = 0f;
+            isActivelyRotatingBooth = false;
             boxOpened = false;
             boxOpenAnim = 0f;
             boxPulseTimer = 0f;
@@ -998,6 +1001,61 @@ namespace RungChuongVang
             TryHaptic();
         }
 
+        internal void SetBoothRotating(bool active)
+        {
+            isActivelyRotatingBooth = active;
+            if (active)
+                tutorialIdleTimer = 0f;
+        }
+
+        internal void RotateDuringAssembly(float deltaYawDeg, float dt)
+        {
+            if (!IsActive || admiring || !boothRoot) return;
+            isActivelyRotatingBooth = true;
+            tutorialIdleTimer = 0f;
+            ApplyAssemblyBoothYawDelta(deltaYawDeg);
+            if (dt > 0.0001f)
+                admireYawVelocity = Mathf.Lerp(admireYawVelocity, deltaYawDeg / dt, 0.55f);
+        }
+
+        private void ApplyAssemblyBoothYawDelta(float deltaYawDeg)
+        {
+            if (!boothRoot || Mathf.Abs(deltaYawDeg) < 0.0001f) return;
+
+            // Preserve world-space positions of any unplaced floating pieces so they stay comfortably
+            // right in front of the player while the translucent ghost booth & placed pieces spin 360°!
+            int count = parts.Count;
+            Vector3[] savedAnchors = new Vector3[count];
+            Vector3[] savedAnimStarts = new Vector3[count];
+            bool[] preservePart = new bool[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                var p = parts[i];
+                if (p.State == PartState.Floating || p.State == PartState.ReturningToFloat || p.State == PartState.JumpingOut)
+                {
+                    preservePart[i] = true;
+                    savedAnchors[i] = boothRoot.TransformPoint(p.FloatAnchorLocal);
+                    savedAnimStarts[i] = boothRoot.TransformPoint(p.AnimStartPos);
+                }
+            }
+
+            admireYaw = Mathf.Repeat(admireYaw + deltaYawDeg + 180f, 360f) - 180f;
+            Quaternion spin = Quaternion.AngleAxis(-admireYaw, Vector3.forward);
+            boothRoot.localRotation = spin * boothRestLocalRot;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!preservePart[i]) continue;
+                var p = parts[i];
+                p.FloatAnchorLocal = boothRoot.InverseTransformPoint(savedAnchors[i]);
+                if (p.State == PartState.ReturningToFloat || p.State == PartState.JumpingOut)
+                    p.AnimStartPos = boothRoot.InverseTransformPoint(savedAnimStarts[i]);
+                // Counter-rotate local float yaw so the floating piece keeps facing the player naturally!
+                p.FloatBaseYaw = Mathf.Repeat(p.FloatBaseYaw + deltaYawDeg + 180f, 360f) - 180f;
+            }
+        }
+
         internal void RotateAdmire(float deltaYawDeg, float dt)
         {
             if (!admiring) return;
@@ -1041,10 +1099,19 @@ namespace RungChuongVang
 
             if (dropReCoachCooldown > 0f)
                 dropReCoachCooldown = Mathf.Max(0f, dropReCoachCooldown - dt);
-            if (!admiring && dragIndex < 0)
+            if (!admiring && dragIndex < 0 && !isActivelyRotatingBooth)
                 tutorialIdleTimer += dt;
             else
                 tutorialIdleTimer = 0f;
+
+            // Smooth turntable inertia when the player spins the translucent ghost booth during assembly!
+            if (!admiring && !isActivelyRotatingBooth && Mathf.Abs(admireYawVelocity) > 0.5f)
+            {
+                ApplyAssemblyBoothYawDelta(admireYawVelocity * dt);
+                admireYawVelocity *= Mathf.Exp(-7.5f * dt);
+                if (Mathf.Abs(admireYawVelocity) <= 0.5f)
+                    admireYawVelocity = 0f;
+            }
 
             // 1. Update active dragged part
             if (dragIndex >= 0 && arCamera)
@@ -1754,7 +1821,7 @@ namespace RungChuongVang
             fromWorld = Vector3.zero;
             toWorld = Vector3.zero;
 
-            if (!IsActive || admiring || !arCamera || dragIndex >= 0)
+            if (!IsActive || admiring || !arCamera || dragIndex >= 0 || IsRotatingBooth)
                 return false;
 
             bool boxVisible = arBoxRoot && arBoxRoot.activeInHierarchy && RemainingInBox > 0;
@@ -1802,7 +1869,7 @@ namespace RungChuongVang
             guide.InSnapZone = dragIndex >= 0 && dragInSnapZone;
             guide.ShowProgressBar = IsActive;
 
-            if (!IsActive || admiring || !arCamera)
+            if (!IsActive || admiring || !arCamera || IsRotatingBooth)
             {
                 guide.CueKind = AssemblyCueKind.None;
                 return;

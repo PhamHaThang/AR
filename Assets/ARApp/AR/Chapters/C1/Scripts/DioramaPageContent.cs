@@ -39,15 +39,21 @@ namespace RungChuongVang
         private Camera previewCamera;
         private Vector3 miloView, boothView;
         private Quaternion previewBaseRotation;
-        private float previewOrbitYaw;
-        private bool previewOrbiting;
-        private Vector2 prevOrbitPointer;
 
-        // Direct 3D assembly touch/mouse state (tap box, drag floating pieces, pull-to-detach placed pieces)
+        // Direct 3D assembly touch/mouse state (tap box, drag floating pieces, pull-to-detach placed pieces,
+        // and drag empty space / translucent ghost booth to rotate 360° for easy placement!)
         private int activeAssembleTouchId = -1;
         private bool assemblePointerDown;
         private int pendingDetachIndex = -1;
         private Vector2 pendingDetachStartPos;
+        private bool assembleRotatingBooth;
+        private bool assembleRotateMoved;
+        private Vector2 assembleRotateStartPos;
+        private Vector2 assembleRotatePrevPos;
+        private bool assembleRightRotating;
+        private Vector2 assembleRightPrevPos;
+        private bool assembleTwoFingerRotating;
+        private Vector2 assembleTwoFingerPrevMid;
 
         // Admire mode gesture state (works on both mobile touch AR and Editor mouse)
         private bool admireDragging;
@@ -345,8 +351,7 @@ namespace RungChuongVang
 
             if (step == Step.AssembleBooth)
             {
-                TickAssembleInput();
-                TickPreviewOrbit();
+                TickAssembleInput(dt);
                 assemblyGame.Tick(dt);
                 UpdateGuideHand3D();
                 return;
@@ -422,14 +427,59 @@ namespace RungChuongVang
             activeAssembleTouchId = -1;
             assemblePointerDown = false;
             pendingDetachIndex = -1;
+            assembleRotatingBooth = false;
+            assembleRotateMoved = false;
+            assembleRightRotating = false;
+            assembleTwoFingerRotating = false;
+            assemblyGame.SetBoothRotating(false);
         }
 
-        private void TickAssembleInput()
+        private void TickAssembleInput(float dt)
         {
             if (!activeCamera) return;
 
-            // 1. Mobile Touch input
+            // 1. Mobile Touch input (2-finger horizontal drag rotates booth from anywhere;
+            //    1-finger grabs floating piece, taps box, detaches placed piece, or drags empty space/ghost to rotate booth!)
             var touches = Touch.activeTouches;
+            if (touches.Count >= 2 && !assemblyGame.IsDragging)
+            {
+                var t0 = touches[0];
+                var t1 = touches[1];
+                if (!IsScreenPosOverUI(t0.screenPosition) && !IsScreenPosOverUI(t1.screenPosition))
+                {
+                    if (assemblePointerDown || pendingDetachIndex >= 0)
+                    {
+                        activeAssembleTouchId = -1;
+                        assemblePointerDown = false;
+                        pendingDetachIndex = -1;
+                        assembleRotatingBooth = false;
+                    }
+                    Vector2 mid = (t0.screenPosition + t1.screenPosition) * 0.5f;
+                    if (!assembleTwoFingerRotating)
+                    {
+                        assembleTwoFingerRotating = true;
+                        assembleTwoFingerPrevMid = mid;
+                        assemblyGame.SetBoothRotating(true);
+                    }
+                    else
+                    {
+                        Vector2 delta = mid - assembleTwoFingerPrevMid;
+                        assembleTwoFingerPrevMid = mid;
+                        if (Mathf.Abs(delta.x) > 0.01f)
+                        {
+                            float minScreen = Mathf.Max(300f, Mathf.Min(Screen.width, Screen.height));
+                            assemblyGame.RotateDuringAssembly((delta.x / minScreen) * 260f, dt);
+                        }
+                    }
+                    return;
+                }
+            }
+            if (assembleTwoFingerRotating)
+            {
+                assembleTwoFingerRotating = false;
+                assemblyGame.SetBoothRotating(false);
+            }
+
             if (touches.Count > 0)
             {
                 if (activeAssembleTouchId < 0)
@@ -453,7 +503,7 @@ namespace RungChuongVang
                         if (phase == UnityEngine.InputSystem.TouchPhase.Moved ||
                             phase == UnityEngine.InputSystem.TouchPhase.Stationary)
                         {
-                            HandleAssemblePointerMove(t.screenPosition);
+                            HandleAssemblePointerMove(t.screenPosition, dt);
                         }
                         else if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
                                  phase == UnityEngine.InputSystem.TouchPhase.Canceled)
@@ -472,22 +522,59 @@ namespace RungChuongVang
                 return;
             }
 
-            // 2. Desktop / Unity Editor Mouse input
+            // 2. Desktop / Unity Editor Mouse input (left-drag empty space/ghost OR right-drag anywhere rotates booth!)
             var mouse = Mouse.current;
             if (mouse == null)
             {
                 if (assemblePointerDown) HandleAssemblePointerUp(pendingDetachStartPos, false);
+                if (assembleRightRotating)
+                {
+                    assembleRightRotating = false;
+                    assemblyGame.SetBoothRotating(false);
+                }
                 return;
             }
 
             Vector2 pos = mouse.position.ReadValue();
+
+            // Right-drag anywhere rotates the translucent booth smoothly (convenient even over placed walls)
+            if (!assemblyGame.IsDragging && !assemblePointerDown)
+            {
+                if (mouse.rightButton.wasPressedThisFrame && !IsScreenPosOverUI(pos))
+                {
+                    assembleRightRotating = true;
+                    assembleRightPrevPos = pos;
+                    assemblyGame.SetBoothRotating(true);
+                    return;
+                }
+                if (assembleRightRotating)
+                {
+                    if (mouse.rightButton.isPressed)
+                    {
+                        Vector2 delta = pos - assembleRightPrevPos;
+                        assembleRightPrevPos = pos;
+                        if (Mathf.Abs(delta.x) > 0.01f)
+                        {
+                            float minScreen = Mathf.Max(300f, Mathf.Min(Screen.width, Screen.height));
+                            assemblyGame.RotateDuringAssembly((delta.x / minScreen) * 260f, dt);
+                        }
+                    }
+                    else
+                    {
+                        assembleRightRotating = false;
+                        assemblyGame.SetBoothRotating(false);
+                    }
+                    return;
+                }
+            }
+
             if (mouse.leftButton.wasPressedThisFrame && !IsScreenPosOverUI(pos))
             {
                 HandleAssemblePointerDown(pos);
             }
             else if (assemblePointerDown && mouse.leftButton.isPressed)
             {
-                HandleAssemblePointerMove(pos);
+                HandleAssemblePointerMove(pos, dt);
             }
             else if (assemblePointerDown && !mouse.leftButton.isPressed)
             {
@@ -504,6 +591,7 @@ namespace RungChuongVang
             if (hitPart >= 0 && !isPlaced)
             {
                 assemblePointerDown = true;
+                assembleRotatingBooth = false;
                 pendingDetachStartPos = screenPos;
                 pendingDetachIndex = -1;
                 assemblyGame.BeginDrag(hitPart, screenPos);
@@ -521,13 +609,40 @@ namespace RungChuongVang
             if (hitPart >= 0 && isPlaced)
             {
                 assemblePointerDown = true;
+                assembleRotatingBooth = false;
                 pendingDetachStartPos = screenPos;
                 pendingDetachIndex = hitPart;
+                return;
             }
+
+            // 4. Dragging empty space or anywhere on the translucent ghost booth ("cái mờ") rotates it 360°!
+            assemblePointerDown = true;
+            assembleRotatingBooth = true;
+            assembleRotateMoved = false;
+            assembleRotateStartPos = assembleRotatePrevPos = screenPos;
         }
 
-        private void HandleAssemblePointerMove(Vector2 screenPos)
+        private void HandleAssemblePointerMove(Vector2 screenPos, float dt)
         {
+            if (assembleRotatingBooth)
+            {
+                Vector2 delta = screenPos - assembleRotatePrevPos;
+                assembleRotatePrevPos = screenPos;
+                float dragDeadzone = Screen.dpi > 0f ? Mathf.Max(6f, Screen.dpi * 0.04f) : 6f;
+                if (!assembleRotateMoved && Vector2.Distance(screenPos, assembleRotateStartPos) >= dragDeadzone)
+                {
+                    assembleRotateMoved = true;
+                    assemblyGame.SetBoothRotating(true);
+                }
+                if (assembleRotateMoved && Mathf.Abs(delta.x) > 0.01f)
+                {
+                    float minScreen = Mathf.Max(300f, Mathf.Min(Screen.width, Screen.height));
+                    float yawDelta = (delta.x / minScreen) * 260f;
+                    assemblyGame.RotateDuringAssembly(yawDelta, dt);
+                }
+                return;
+            }
+
             if (pendingDetachIndex >= 0)
             {
                 // Slightly firmer pull threshold so kids don't accidentally detach placed parts on light brushes.
@@ -549,6 +664,13 @@ namespace RungChuongVang
         {
             assemblePointerDown = false;
             pendingDetachIndex = -1;
+            if (assembleRotatingBooth)
+            {
+                assembleRotatingBooth = false;
+                assembleRotateMoved = false;
+                assemblyGame.SetBoothRotating(false);
+                return;
+            }
             if (!assemblyGame.IsDragging) return;
 
             if (completed) assemblyGame.EndDrag(screenPos);
@@ -720,52 +842,7 @@ namespace RungChuongVang
         {
             if (!previewCamera) return;
             bool showBooth = step >= Step.AssembleBooth || (step == Step.PaperWipe && booth && booth.gameObject.activeSelf);
-            if (!showBooth)
-            {
-                previewCamera.transform.SetPositionAndRotation(miloView, previewBaseRotation);
-                return;
-            }
-
-            Quaternion yaw = Quaternion.Euler(0f, previewOrbitYaw, 0f);
-            Vector3 pivot = new Vector3(0f, 0.05f, 0f);
-            previewCamera.transform.SetPositionAndRotation(
-                pivot + yaw * (boothView - pivot),
-                yaw * previewBaseRotation);
-        }
-
-        private void TickPreviewOrbit()
-        {
-            // In Editor Preview mode only, allow right-click (or empty-space left-drag) to inspect all 4 sides.
-            if (!previewCamera || assemblyGame.IsDragging || assemblePointerDown)
-            {
-                previewOrbiting = false;
-                return;
-            }
-
-            var mouse = Mouse.current;
-            if (mouse == null) return;
-
-            Vector2 pos = mouse.position.ReadValue();
-            bool rightPressed = mouse.rightButton.wasPressedThisFrame;
-            bool leftPressed = mouse.leftButton.wasPressedThisFrame && !IsScreenPosOverUI(pos);
-
-            if (rightPressed || leftPressed)
-            {
-                previewOrbiting = true;
-                prevOrbitPointer = pos;
-            }
-            else if (previewOrbiting && !mouse.rightButton.isPressed && !mouse.leftButton.isPressed)
-            {
-                previewOrbiting = false;
-            }
-
-            if (previewOrbiting)
-            {
-                Vector2 delta = pos - prevOrbitPointer;
-                prevOrbitPointer = pos;
-                previewOrbitYaw = Mathf.Repeat(previewOrbitYaw + delta.x * 0.35f + 180f, 360f) - 180f;
-                ApplyPreviewCamera();
-            }
+            previewCamera.transform.SetPositionAndRotation(showBooth ? boothView : miloView, previewBaseRotation);
         }
 
         private void OnDestroy()
