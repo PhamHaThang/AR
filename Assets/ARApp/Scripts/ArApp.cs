@@ -86,6 +86,7 @@ namespace RungChuongVang
         private ScreenId current = ScreenId.Intro;
         private Rect lastSafeArea;
         private Vector2Int lastResolution;
+        private float lastSafeRectHeight = -1f;
         private CanvasScaler canvasScaler;
         private int currentFrame;
 
@@ -302,11 +303,13 @@ namespace RungChuongVang
         {
             Rect safe = Screen.safeArea;
             var size = new Vector2Int(Screen.width, Screen.height);
+            float safeRectH = safeArea != null ? safeArea.rect.height : 0f;
             if (size.x == 0 || size.y == 0 || safe.width <= 0 ||
-                (safe == lastSafeArea && size == lastResolution))
+                (safe == lastSafeArea && size == lastResolution && Mathf.Abs(safeRectH - lastSafeRectHeight) < 0.25f))
                 return;
             lastSafeArea = safe;
             lastResolution = size;
+            lastSafeRectHeight = safeRectH;
             ApplyViewport(size, safe);
         }
 
@@ -314,12 +317,28 @@ namespace RungChuongVang
         {
             safeArea.anchorMin = new Vector2(safe.xMin / size.x, 0);
             safeArea.anchorMax = new Vector2(safe.xMax / size.x, 1);
+            safeArea.offsetMin = Vector2.zero;
+            safeArea.offsetMax = Vector2.zero;
             float pixelsPerUnit = Mathf.Min(safe.width / Width, size.y / AppScreenLayout.MinimumHeight);
             if (pixelsPerUnit <= 0)
                 return;
 
-            float logicalHeight = size.y / pixelsPerUnit;
-            viewport.sizeDelta = new Vector2(Width, logicalHeight);
+            // Stretch viewport vertically to 100% of safeArea so notched/Simulator screens NEVER leave
+            // top or bottom cream strips around full-bleed backgrounds (even if CanvasScaler lags 1 frame!).
+            if (size.x <= size.y)
+            {
+                viewport.anchorMin = Vector2.zero;
+                viewport.anchorMax = Vector2.one;
+                viewport.offsetMin = Vector2.zero;
+                viewport.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                viewport.anchorMin = new Vector2(0.5f, 0f);
+                viewport.anchorMax = new Vector2(0.5f, 1f);
+                viewport.anchoredPosition = Vector2.zero;
+                viewport.sizeDelta = new Vector2(Width, 0f);
+            }
             // uGUI rasterizes dynamic glyphs at the root Canvas scale. Let Expand use
             // the same safe width and minimum height as the responsive layout.
             canvasScaler.referenceResolution = new Vector2(Width * size.x / safe.width, AppScreenLayout.MinimumHeight);
@@ -336,22 +355,37 @@ namespace RungChuongVang
             // The design already reserves room for the status bar and the home gesture.
             float top = Mathf.Max(0, (size.y - safe.yMax) / pixelsPerUnit - 46);
             float bottom = Mathf.Max(0, safe.yMin / pixelsPerUnit - 24);
+            // Extra 4px outer bleed ensures full-screen artwork (e.g. forest.png) fills curved screen corners completely
+            const float edgeBleed = 4f;
             foreach (View view in views)
             {
                 AppScreenLayout.Stretch(view.root, new Vector2(0, bottom), new Vector2(0, -top));
                 foreach (RectTransform backdrop in view.bleed)
-                    AppScreenLayout.Stretch(backdrop, new Vector2(0, -bottom), new Vector2(0, top));
+                    AppScreenLayout.Stretch(backdrop, new Vector2(-edgeBleed, -bottom - edgeBleed), new Vector2(edgeBleed, top + edgeBleed));
                 if (view.footerBleed != null)
-                    view.footerBleed.offsetMin = new Vector2(0, -bottom);
+                {
+                    view.footerBleed.offsetMin = new Vector2(-edgeBleed, -bottom - edgeBleed);
+                    view.footerBleed.offsetMax = new Vector2(edgeBleed, view.footerBleed.offsetMax.y);
+                }
                 if (view.bottomArt != null)
-                    view.bottomArt.anchoredPosition = new Vector2(view.bottomArt.anchoredPosition.x,
-                        view.bottomArt.sizeDelta.y / 2 - bottom);
+                {
+                    bool pinnedToCard = false;
+                    foreach (var kv in authMascots)
+                        if (kv.Value != null && kv.Value.container == view.bottomArt && kv.Value.IsAtTopDock)
+                        {
+                            pinnedToCard = true;
+                            break;
+                        }
+                    if (!pinnedToCard)
+                        view.bottomArt.anchoredPosition = new Vector2(view.bottomArt.anchoredPosition.x,
+                            view.bottomArt.sizeDelta.y / 2 - bottom - (bottom > 0.5f ? edgeBleed : 0f));
+                }
             }
             if (notice != null)
-                AppScreenLayout.Stretch(notice, new Vector2(0, -bottom), new Vector2(0, top));
+                AppScreenLayout.Stretch(notice, new Vector2(-edgeBleed, -bottom - edgeBleed), new Vector2(edgeBleed, top + edgeBleed));
             LayoutWardrobeMessage();
-            scanTop.offsetMax = new Vector2(0, top);
-            scanBottom.offsetMin = new Vector2(0, -bottom);
+            scanTop.offsetMax = new Vector2(0, top + edgeBleed);
+            scanBottom.offsetMin = new Vector2(0, -bottom - edgeBleed);
         }
 
         private View ViewFor(ScreenId screen) => views[(int)screen];
