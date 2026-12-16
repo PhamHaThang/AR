@@ -819,6 +819,7 @@ namespace RungChuongVang
                 Refresh(on, instant: false);
                 PlayerPrefs.SetInt(key, on ? 1 : 0);
                 changed?.Invoke(on);
+                ArAudioManager.Instance?.PlayButtonTap();
                 if (on && Application.isMobilePlatform)
                     Handheld.Vibrate();
                 PlayerPrefs.Save();

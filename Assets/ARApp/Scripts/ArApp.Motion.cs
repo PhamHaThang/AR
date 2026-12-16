@@ -31,6 +31,10 @@ namespace RungChuongVang
         private Sprite softGlowSprite;
         private float starGlowElapsed;
 
+        // Intro hero alive idle motion after staggered entrance lands
+        private readonly List<(RectTransform rect, Vector2 restPos, float phase, float bobAmp, float tiltAmp, float speed, float readyAt)> introIdleParts = new();
+        private float introIdleElapsed;
+
         // Lightweight unscaled-time micro-interaction animations (scale pop, wiggle, slide, color, width)
         private readonly List<UiMicroAnim> microAnims = new();
 
@@ -205,6 +209,15 @@ namespace RungChuongVang
                 AddStarGlow(ScreenId.Intro, (RectTransform)star.parent, star.GetSiblingIndex(),
                     star.anchorMin, star.anchoredPosition, diameter, glowColor,
                     s.delay, s.phase, s.speed, 1.0f, star);
+            }
+
+            RectTransform wordmarkRoot = LayerAt(ScreenId.Intro, "3635:8359");
+            RectTransform cornerStar = wordmarkRoot != null ? wordmarkRoot.Find("Star_TileCorner") as RectTransform : null;
+            if (cornerStar != null)
+            {
+                AddStarGlow(ScreenId.Intro, wordmarkRoot, cornerStar.GetSiblingIndex(),
+                    cornerStar.anchorMin, cornerStar.anchoredPosition, Mathf.Max(cornerStar.sizeDelta.x, cornerStar.sizeDelta.y) * 0.72f,
+                    new Color(1f, 0.90f, 0.38f, 1f), 0.94f, 1.3f, 4.4f, 0.9f, cornerStar);
             }
 
             // Soft starlight overlays on OnboardingScan & Guide (artwork 3655_11983)
@@ -503,19 +516,38 @@ namespace RungChuongVang
         private void BindEntranceMotion()
         {
             // Intro choreography: clean green background + 2 ellipses appear first (0.00..0.16s),
-            // then notebook pages -> Mascot Sóc -> paperclip & sticky note -> title wordmark -> 4 twinkling stars rise smoothly!
+            // then notebook pages -> Mascot Sóc -> paperclip & sticky note -> staggered R-I-D-I tiles + star -> 4 twinkling stars!
             const ScreenId intro = ScreenId.Intro;
-            Add(intro, "3635:8340", .16f, .50f, y: -64, scale: .90f); // Trang giấy
-            Add(intro, "3635:8341", .24f, .50f, y: -72, scale: .90f); // Trang giấy 2
-            Add(intro, "3635:8344", .38f, .56f, y: -58, scale: .72f); // Mascot/Sóc
-            Add(intro, "3635:8343", .50f, .40f, y: 28,  scale: .78f); // Kẹp giấy
-            Add(intro, "3635:8342", .56f, .42f, y: -24, scale: .76f); // Giấy nhớ
-            Add(intro, "3635:8359", .68f, .52f, y: -44, scale: .84f); // Rung Chuông Vàng
+            Add(intro, "3635:8340", .16f, .50f, y: -56, scale: .90f); // Trang giấy
+            Add(intro, "3635:8341", .24f, .50f, y: -64, scale: .90f); // Trang giấy 2
+            Add(intro, "3635:8344", .36f, .56f, y: -48, scale: .72f); // Mascot/Sóc
+            Add(intro, "3635:8343", .48f, .40f, y: 26,  scale: .78f); // Kẹp giấy
+            Add(intro, "3635:8342", .54f, .42f, y: -22, scale: .76f); // Giấy nhớ
+
+            RectTransform ridiRoot = LayerAt(intro, "3635:8359");
+            string[] tileNames = { "Tile_R", "Tile_I1", "Tile_D", "Tile_I2" };
+            bool hasSplitTiles = ridiRoot != null && ridiRoot.Find("Tile_R") != null;
+            if (hasSplitTiles)
+            {
+                for (int i = 0; i < tileNames.Length; i++)
+                {
+                    RectTransform tile = ridiRoot.Find(tileNames[i]) as RectTransform;
+                    Register(intro, tile, .60f + i * .08f, .40f, new Vector2(0, -34), .42f);
+                }
+                RectTransform cornerStar = ridiRoot.Find("Star_TileCorner") as RectTransform;
+                Register(intro, cornerStar, .94f, .36f, new Vector2(0, -14), .20f);
+            }
+            else
+            {
+                Add(intro, "3635:8359", .68f, .52f, y: -44, scale: .84f); // Ridi wordmark fallback
+            }
+
             Add(intro, "3635:8345", .78f, .34f, scale: .25f);         // Sparkle 1
             Add(intro, "3635:8347", .88f, .34f, scale: .25f);         // Sparkle 2
             Add(intro, "3635:8349", .98f, .34f, scale: .25f);         // Sparkle 3
             Add(intro, "3635:8351", 1.08f, .34f, scale: .25f);        // Sparkle 4
             BindStarGlows();
+            BindIntroIdle(hasSplitTiles ? ridiRoot : null);
 
             Onboarding(ScreenId.OnboardingScan, "3655:11983", "3635:8387", "3635:8388", "3635:8389");
             Onboarding(ScreenId.OnboardingStory, "3686:12380", "3635:8413", "3635:8414", "3635:8416");
@@ -669,12 +701,14 @@ namespace RungChuongVang
                 foreach (var layer in playingEntrance)
                     layer.Reset();
             entranceElapsed = 0f;
+            introIdleElapsed = 0f;
             starGlowElapsed = 0f;
             // Wait 2 startup frames during cold boot (Awake/Frame 1) so the clean green background shows first
             // and the Intro reveal never skips or hitches on mobile/Editor startup!
             entranceWarmupFrames = Time.frameCount <= 1 ? 2 : 0;
             prizeIdleStarted = Time.unscaledTimeAsDouble;
             ResetPrizeIdle(screen);
+            ResetIntroIdle();
             ResetStarGlows(screen);
             if (playingEntrance != null)
                 foreach (var layer in playingEntrance)
@@ -727,15 +761,71 @@ namespace RungChuongVang
                 entranceWarmupFrames--;
                 return;
             }
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+            if (current == ScreenId.Intro)
+            {
+                introIdleElapsed += dt;
+                UpdateIntroIdle();
+            }
             if (playingEntrance == null)
                 return;
             // Clamp dt per frame so a single cold-start hitch can never make foreground layers snap or jump!
-            entranceElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+            entranceElapsed += dt;
             bool finished = true;
             foreach (var layer in playingEntrance)
                 finished &= layer.Apply(entranceElapsed, guideDirection);
             if (finished)
                 playingEntrance = null;
+        }
+
+        private void BindIntroIdle(RectTransform ridiRoot)
+        {
+            introIdleParts.Clear();
+            void AddIdle(RectTransform rt, float phase, float bobAmp, float tiltAmp, float speed, float readyAt)
+            {
+                if (rt != null)
+                    introIdleParts.Add((rt, rt.anchoredPosition, phase, bobAmp, tiltAmp, speed, readyAt));
+            }
+            AddIdle(LayerAt(ScreenId.Intro, "3635:8344"), 0.0f, 2.4f, 1.4f, 2.4f, 0.94f); // Mascot/Sóc
+            AddIdle(LayerAt(ScreenId.Intro, "3635:8342"), 1.2f, 1.6f, 2.0f, 2.1f, 0.98f); // Giấy nhớ
+            AddIdle(LayerAt(ScreenId.Intro, "3635:8343"), 2.1f, 1.4f, 2.2f, 2.0f, 0.90f); // Kẹp giấy
+            if (ridiRoot != null)
+            {
+                string[] tileNames = { "Tile_R", "Tile_I1", "Tile_D", "Tile_I2" };
+                for (int i = 0; i < tileNames.Length; i++)
+                {
+                    var tile = ridiRoot.Find(tileNames[i]) as RectTransform;
+                    AddIdle(tile, i * 0.72f, 2.2f, 1.8f, 3.3f, 1.02f + i * 0.08f);
+                }
+                var star = ridiRoot.Find("Star_TileCorner") as RectTransform;
+                AddIdle(star, 0.8f, 1.8f, 6.5f, 3.0f, 1.32f);
+            }
+        }
+
+        private void ResetIntroIdle()
+        {
+            for (int i = 0; i < introIdleParts.Count; i++)
+            {
+                var p = introIdleParts[i];
+                if (p.rect == null) continue;
+                p.rect.anchoredPosition = p.restPos;
+                p.rect.localRotation = Quaternion.identity;
+            }
+        }
+
+        private void UpdateIntroIdle()
+        {
+            for (int i = 0; i < introIdleParts.Count; i++)
+            {
+                var p = introIdleParts[i];
+                if (p.rect == null || introIdleElapsed < p.readyAt) continue;
+                float t = introIdleElapsed - p.readyAt;
+                float blend = Mathf.Clamp01(t * 2.5f);
+                float bob = Mathf.Sin(t * p.speed + p.phase) * p.bobAmp * blend;
+                float tilt = Mathf.Cos(t * (p.speed * 0.82f) + p.phase) * p.tiltAmp * blend;
+                p.rect.anchoredPosition = new Vector2(p.restPos.x, p.restPos.y + bob);
+                p.rect.localRotation = Quaternion.Euler(0f, 0f, tilt);
+            }
         }
 
         private void StartIntroCrossfade()

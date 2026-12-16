@@ -12,20 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bcaf8d6cfa1a8f846bb0a1d58eee4884, type: 3}
   m_Name: ArAudioBank
   m_EditorClassIdentifier: Assembly-CSharp::RungChuongVang.ArAudioBank
-  bgmMenuCalm: {fileID: 0}
+  bgmMenuCalm: {fileID: 8300000, guid: ccf4d03195c7f83479971c30e3a4586e, type: 3}
   bgmScanAmbient: {fileID: 0}
   bgmC1Workshop: {fileID: 0}
   bgmC2Mysterious: {fileID: 0}
   bgmC2Sunny: {fileID: 0}
   bgmQuiz: {fileID: 0}
-  sfxButtonTap: {fileID: 0}
+  sfxButtonTap: {fileID: 8300000, guid: 52ae5646bc1649e4d8e36846af662dff, type: 3}
   sfxBack: {fileID: 0}
   sfxTabSwitch: {fileID: 0}
   sfxIntroSparkle: {fileID: 0}
   sfxErrorShake: {fileID: 0}
   sfxWardrobeEquip: {fileID: 0}
-  sfxStickerUnlock: {fileID: 0}
-  sfxGrandPrizeBell: {fileID: 0}
+  sfxStickerUnlock: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
+  sfxGrandPrizeBell: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
   sfxQuizCorrect: {fileID: 0}
   sfxQuizWrong: {fileID: 0}
   sfxScanFound: {fileID: 0}
@@ -36,12 +36,12 @@ MonoBehaviour:
   sfxC1SnapZone: {fileID: 0}
   sfxC1PieceSnap: {fileID: 0}
   sfxC1PieceDetach: {fileID: 0}
-  sfxC1Complete: {fileID: 0}
+  sfxC1Complete: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
   sfxC2EngineLoop: {fileID: 0}
   sfxC2LetterCollect: {fileID: 0}
   sfxC2ObstacleHit: {fileID: 0}
   sfxC2Milestone: {fileID: 0}
-  sfxC2WinBell: {fileID: 0}
+  sfxC2WinBell: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
   voiceScanPrompt: {fileID: 0}
   voiceC1TapMilo: {fileID: 0}
   voiceC1TapBox: {fileID: 0}

@@ -1,0 +1,297 @@
+{
+  "sourceCanvas": [
+    2000,
+    2000
+  ],
+  "parts": [
+    {
+      "file": "01_Bg_SkyAndHills.png",
+      "psdRect": [
+        0,
+        0,
+        2000,
+        2000
+      ],
+      "centerNormalized": [
+        0.5,
+        0.5
+      ],
+      "sizeNormalized": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "file": "02_Notebook_Card.png",
+      "psdRect": [
+        106,
+        288,
+        1783,
+        1297
+      ],
+      "centerNormalized": [
+        0.49875,
+        0.46825
+      ],
+      "sizeNormalized": [
+        0.8915,
+        0.6485
+      ]
+    },
+    {
+      "file": "03_Squirrel_Scarf.png",
+      "psdRect": [
+        646,
+        1300,
+        788,
+        231
+      ],
+      "centerNormalized": [
+        0.52,
+        0.70775
+      ],
+      "sizeNormalized": [
+        0.394,
+        0.1155
+      ]
+    },
+    {
+      "file": "04_Squirrel_Tail.png",
+      "psdRect": [
+        163,
+        77,
+        1079,
+        1040
+      ],
+      "centerNormalized": [
+        0.35125,
+        0.2985
+      ],
+      "sizeNormalized": [
+        0.5395,
+        0.52
+      ]
+    },
+    {
+      "file": "05_Squirrel_BodyAndHead.png",
+      "psdRect": [
+        323,
+        98,
+        1277,
+        1346
+      ],
+      "centerNormalized": [
+        0.48075,
+        0.3855
+      ],
+      "sizeNormalized": [
+        0.6385,
+        0.673
+      ]
+    },
+    {
+      "file": "06_Magnifier_Glass.png",
+      "psdRect": [
+        767,
+        321,
+        901,
+        1159
+      ],
+      "centerNormalized": [
+        0.60875,
+        0.45025
+      ],
+      "sizeNormalized": [
+        0.4505,
+        0.5795
+      ]
+    },
+    {
+      "file": "07_RIDI_Combined.png",
+      "psdRect": [
+        31,
+        1380,
+        1949,
+        620
+      ],
+      "centerNormalized": [
+        0.50275,
+        0.845
+      ],
+      "sizeNormalized": [
+        0.9745,
+        0.31
+      ]
+    },
+    {
+      "file": "08_Tile_R.png",
+      "psdRect": [
+        31,
+        1403,
+        548,
+        548
+      ],
+      "centerNormalized": [
+        0.1525,
+        0.8385
+      ],
+      "sizeNormalized": [
+        0.274,
+        0.274
+      ]
+    },
+    {
+      "file": "09_Tile_I1.png",
+      "psdRect": [
+        470,
+        1395,
+        592,
+        592
+      ],
+      "centerNormalized": [
+        0.383,
+        0.8455
+      ],
+      "sizeNormalized": [
+        0.296,
+        0.296
+      ]
+    },
+    {
+      "file": "10_Tile_D.png",
+      "psdRect": [
+        935,
+        1392,
+        610,
+        608
+      ],
+      "centerNormalized": [
+        0.62,
+        0.848
+      ],
+      "sizeNormalized": [
+        0.305,
+        0.304
+      ]
+    },
+    {
+      "file": "11_Tile_I2.png",
+      "psdRect": [
+        1386,
+        1380,
+        594,
+        594
+      ],
+      "centerNormalized": [
+        0.8415,
+        0.8385
+      ],
+      "sizeNormalized": [
+        0.297,
+        0.297
+      ]
+    },
+    {
+      "file": "12_Star_TopLeft.png",
+      "psdRect": [
+        67,
+        111,
+        349,
+        358
+      ],
+      "centerNormalized": [
+        0.12075,
+        0.145
+      ],
+      "sizeNormalized": [
+        0.1745,
+        0.179
+      ]
+    },
+    {
+      "file": "13_Star_TopRight.png",
+      "psdRect": [
+        1678,
+        162,
+        302,
+        306
+      ],
+      "centerNormalized": [
+        0.9145,
+        0.1575
+      ],
+      "sizeNormalized": [
+        0.151,
+        0.153
+      ]
+    },
+    {
+      "file": "14_Star_MidLeft.png",
+      "psdRect": [
+        193,
+        887,
+        238,
+        241
+      ],
+      "centerNormalized": [
+        0.156,
+        0.50375
+      ],
+      "sizeNormalized": [
+        0.119,
+        0.1205
+      ]
+    },
+    {
+      "file": "15_Star_MidRight.png",
+      "psdRect": [
+        1458,
+        792,
+        373,
+        365
+      ],
+      "centerNormalized": [
+        0.82225,
+        0.48725
+      ],
+      "sizeNormalized": [
+        0.1865,
+        0.1825
+      ]
+    },
+    {
+      "file": "16_Star_TileCorner.png",
+      "psdRect": [
+        418,
+        1292,
+        294,
+        295
+      ],
+      "centerNormalized": [
+        0.2825,
+        0.71975
+      ],
+      "sizeNormalized": [
+        0.147,
+        0.1475
+      ]
+    },
+    {
+      "file": "17_Sparkle_Dots.png",
+      "psdRect": [
+        84,
+        88,
+        1864,
+        765
+      ],
+      "centerNormalized": [
+        0.508,
+        0.23525
+      ],
+      "sizeNormalized": [
+        0.932,
+        0.3825
+      ]
+    }
+  ]
+}
