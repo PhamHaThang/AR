@@ -31,7 +31,7 @@ namespace RungChuongVang
         private RectTransform[] wardrobeClothes;
         private RectTransform wardrobeEmptyTile;
         private Button[] outfitControls;
-        private RectTransform scanGuide, notice;
+        private RectTransform notice;
         private RectTransform scanOverlay, scanBeam, scanTop, scanBottom;
         private static bool UseDeviceAR => !Application.isEditor && Application.isMobilePlatform;
         private BookPageScanner bookScanner;
@@ -478,7 +478,6 @@ namespace RungChuongVang
                     if (!bookScanner)
                     {
                         OnPageVisibilityChanged(null);
-                        if (!UseDeviceAR) ShowMessage(screen, "Chạm vào ảnh để thử nhận diện");
                         if (UseDeviceAR && scanStart == null)
                             scanStart = StartCoroutine(StartCamera());
                         else if (!UseDeviceAR)

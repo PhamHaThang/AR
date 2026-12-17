@@ -63,6 +63,7 @@ namespace RungChuongVang
         public Sprite c2ProgressGoalStar;
         public Sprite c2ProgressMilestoneGem;
         public Sprite c2DragHandIcon;
+        public Texture2D c2SwipeHandFrames;
         public Sprite c2SwipeArrowIcon;
 
         [Header("Âm thanh & Giọng đọc")]

@@ -6,14 +6,10 @@ namespace RungChuongVang
     public sealed partial class ArApp
     {
         private RectTransform c1HudRoot;
-        private RectTransform c1HeaderRoot;
-        private RectTransform c1HeaderBox;
         private UiShape c1HeaderGlow;
-        private RectTransform c1TrackArea;
         private UiShape c1ProgressFill;
         private RectTransform c1GoalStar;
         private Text c1CountLabel;
-        private Text c1HintText;
 
         private RectTransform c1CoachOverlay;
         private Canvas c1CoachCanvas;
@@ -115,200 +111,17 @@ namespace RungChuongVang
                 fallback.raycastTarget = false;
             }
 
-            // 2) Single Unified Storybook Header Card (merges guidance text + 0/7 progress bar + golden star cleanly!)
-            // Aligned flush with the Back (<) button at top = -62, right margin = -16, left = 72!
-            c1HeaderRoot = new GameObject("The tien trinh C1", typeof(RectTransform)).GetComponent<RectTransform>();
-            c1HeaderRoot.SetParent(c1HudRoot, false);
-            c1HeaderRoot.anchorMin = new Vector2(0f, 1f);
-            c1HeaderRoot.anchorMax = new Vector2(1f, 1f);
-            c1HeaderRoot.pivot = new Vector2(0.5f, 1f);
-            c1HeaderRoot.offsetMin = new Vector2(68f, -108f);
-            c1HeaderRoot.offsetMax = new Vector2(-12f, -58f);
-
-            c1HeaderBox = new GameObject("Khung the C1", typeof(RectTransform)).GetComponent<RectTransform>();
-            c1HeaderBox.SetParent(c1HeaderRoot, false);
-            AppScreenLayout.Stretch(c1HeaderBox);
-
-            c1HeaderGlow = new GameObject("Phat sang C1", typeof(RectTransform)).AddComponent<UiShape>();
-            c1HeaderGlow.transform.SetParent(c1HeaderBox, false);
-            AppScreenLayout.Stretch(c1HeaderGlow.rectTransform, new Vector2(-5f, -5f), new Vector2(5f, 5f));
-            c1HeaderGlow.color = new Color(1f, 0.88f, 0.40f, 0f);
-            c1HeaderGlow.radius = 26f;
-            c1HeaderGlow.raycastTarget = false;
-
-            var amb = new GameObject("Bong mem C1", typeof(RectTransform)).AddComponent<UiShape>();
-            amb.transform.SetParent(c1HeaderBox, false);
-            AppScreenLayout.Stretch(amb.rectTransform, new Vector2(2f, -7f), new Vector2(-2f, -2f));
-            amb.color = ThinkingAmbientShadow;
-            amb.radius = 22f;
-            amb.raycastTarget = false;
-
-            var bevel = new GameObject("Bong noi 3D C1", typeof(RectTransform)).AddComponent<UiShape>();
-            bevel.transform.SetParent(c1HeaderBox, false);
-            AppScreenLayout.Stretch(bevel.rectTransform, new Vector2(0f, -4f), new Vector2(0f, -4f));
-            bevel.color = SettingsShadow;
-            bevel.radius = 22f;
-            bevel.raycastTarget = false;
-
-            var card = new GameObject("Nen the C1", typeof(RectTransform)).AddComponent<UiShape>();
-            card.transform.SetParent(c1HeaderBox, false);
-            AppScreenLayout.Stretch(card.rectTransform);
-            card.color = Cream;
-            card.border = CardBorder;
-            card.borderWidth = 1.5f;
-            card.radius = 22f;
-            card.raycastTarget = false;
-
-            // Guidance caption inside the unified card (centered full-width during TapMilo; top-left during AssembleBooth!)
-            c1HintText = new GameObject("Chu goi y C1", typeof(RectTransform)).AddComponent<Text>();
-            c1HintText.transform.SetParent(c1HeaderBox, false);
-            c1HintText.rectTransform.anchorMin = new Vector2(0f, 0f);
-            c1HintText.rectTransform.anchorMax = new Vector2(1f, 1f);
-            c1HintText.rectTransform.offsetMin = new Vector2(15f, 0f);
-            c1HintText.rectTransform.offsetMax = new Vector2(-15f, 0f);
-            c1HintText.font = boldFont ? boldFont : bodyFont;
-            c1HintText.fontSize = 15;
-            c1HintText.resizeTextForBestFit = true;
-            c1HintText.resizeTextMinSize = 12;
-            c1HintText.resizeTextMaxSize = 15;
-            c1HintText.fontStyle = FontStyle.Bold;
-            c1HintText.alignment = TextAnchor.MiddleCenter;
-            c1HintText.color = Ink;
-            c1HintText.raycastTarget = false;
-
-            // Counter label ("0/7") tucked top-right beside the golden star
-            c1CountLabel = new GameObject("So manh C1", typeof(RectTransform)).AddComponent<Text>();
-            c1CountLabel.transform.SetParent(c1HeaderBox, false);
-            c1CountLabel.rectTransform.anchorMin = new Vector2(1f, 1f);
-            c1CountLabel.rectTransform.anchorMax = new Vector2(1f, 1f);
-            c1CountLabel.rectTransform.pivot = new Vector2(1f, 1f);
-            c1CountLabel.rectTransform.sizeDelta = new Vector2(46f, 26f);
-            c1CountLabel.rectTransform.anchoredPosition = new Vector2(-43f, -10f);
-            c1CountLabel.font = heavyTitleFont ? heavyTitleFont : (boldFont ? boldFont : bodyFont);
-            c1CountLabel.fontSize = 16;
-            c1CountLabel.fontStyle = FontStyle.Bold;
-            c1CountLabel.alignment = TextAnchor.MiddleRight;
-            c1CountLabel.color = DeepGreen;
-            c1CountLabel.text = "0/7";
-            c1CountLabel.raycastTarget = false;
-
-            // Golden Star emblem tucked cleanly on the right end
-            c1GoalStar = new GameObject("Ngoi sao C1", typeof(RectTransform)).GetComponent<RectTransform>();
-            c1GoalStar.SetParent(c1HeaderBox, false);
-            c1GoalStar.anchorMin = new Vector2(1f, 1f);
-            c1GoalStar.anchorMax = new Vector2(1f, 1f);
-            c1GoalStar.pivot = new Vector2(0.5f, 0.5f);
-            c1GoalStar.sizeDelta = new Vector2(28f, 28f);
-            c1GoalStar.anchoredPosition = new Vector2(-22f, -23f);
-
-            Sprite starSprite = defaults ? defaults.c2ProgressGoalStar : null;
-            if (starSprite)
-            {
-                var starImg = c1GoalStar.gameObject.AddComponent<Image>();
-                starImg.sprite = starSprite;
-                starImg.preserveAspect = true;
-                starImg.raycastTarget = false;
-            }
-            else
-            {
-                var starFallback = c1GoalStar.gameObject.AddComponent<UiShape>();
-                starFallback.color = Gold;
-                starFallback.border = Color.white;
-                starFallback.borderWidth = 2f;
-                starFallback.ellipse = true;
-                starFallback.raycastTarget = false;
-            }
-
-            // Sleek integrated recessed progress bar along the bottom row of the exact same card!
-            c1TrackArea = new GameObject("Vung ranh C1", typeof(RectTransform)).GetComponent<RectTransform>();
-            c1TrackArea.SetParent(c1HeaderBox, false);
-            c1TrackArea.anchorMin = new Vector2(0f, 0f);
-            c1TrackArea.anchorMax = new Vector2(1f, 0f);
-            c1TrackArea.pivot = new Vector2(0.5f, 0f);
-            c1TrackArea.offsetMin = new Vector2(15f, 11f);
-            c1TrackArea.offsetMax = new Vector2(-15f, 23f);
-
-            var track = new GameObject("Ranh tien do C1", typeof(RectTransform)).AddComponent<UiShape>();
-            track.transform.SetParent(c1TrackArea, false);
-            AppScreenLayout.Stretch(track.rectTransform);
-            track.color = ThinkingTrackGroove;
-            track.border = ThinkingTrackBorder;
-            track.borderWidth = 1.2f;
-            track.radius = 6f;
-            track.raycastTarget = false;
-
-            var fillMask = new GameObject("Mat na thanh C1", typeof(RectTransform)).GetComponent<RectTransform>();
-            fillMask.SetParent(c1TrackArea, false);
-            AppScreenLayout.Stretch(fillMask, new Vector2(1.2f, 1.2f), new Vector2(-1.2f, -1.2f));
-            fillMask.gameObject.AddComponent<RectMask2D>();
-
-            c1ProgressFill = new GameObject("Thanh xanh C1", typeof(RectTransform)).AddComponent<UiShape>();
-            c1ProgressFill.transform.SetParent(fillMask, false);
-            c1ProgressFill.rectTransform.anchorMin = new Vector2(0f, 0f);
-            c1ProgressFill.rectTransform.anchorMax = new Vector2(0f, 1f);
-            c1ProgressFill.rectTransform.offsetMin = Vector2.zero;
-            c1ProgressFill.rectTransform.offsetMax = Vector2.zero;
-            c1ProgressFill.color = Green;
-            c1ProgressFill.radius = 5.5f;
-            c1ProgressFill.raycastTarget = false;
-
-            var gloss = new GameObject("Anh sang thanh C1", typeof(RectTransform)).AddComponent<UiShape>();
-            gloss.transform.SetParent(c1ProgressFill.rectTransform, false);
-            gloss.rectTransform.anchorMin = new Vector2(0f, 0.54f);
-            gloss.rectTransform.anchorMax = new Vector2(1f, 1f);
-            gloss.rectTransform.offsetMin = new Vector2(2f, 0f);
-            gloss.rectTransform.offsetMax = new Vector2(-2f, -1f);
-            gloss.color = new Color32(255, 255, 255, 118);
-            gloss.radius = 3f;
-            gloss.raycastTarget = false;
-
-            ApplyC1HeaderLayout(showProgress: false);
+            c1CountLabel = scanHeader.Count;
+            c1GoalStar = scanHeader.Star;
+            c1ProgressFill = scanHeader.Fill;
+            c1HeaderGlow = scanHeader.Glow;
             c1HudRoot.gameObject.SetActive(false);
         }
 
         private void ApplyC1HeaderLayout(bool showProgress)
         {
             c1ShowingProgress = showProgress;
-            if (c1HeaderRoot == null) return;
-
-            if (showProgress)
-            {
-                // Roomier 66px storybook card so hint text is large, crisp, and effortlessly legible for kids!
-                c1HeaderRoot.offsetMin = new Vector2(68f, -124f);
-                c1HeaderRoot.offsetMax = new Vector2(-12f, -58f);
-                if (c1HintText != null)
-                {
-                    c1HintText.rectTransform.anchorMin = new Vector2(0f, 1f);
-                    c1HintText.rectTransform.anchorMax = new Vector2(1f, 1f);
-                    c1HintText.rectTransform.offsetMin = new Vector2(15f, -38f);
-                    c1HintText.rectTransform.offsetMax = new Vector2(-86f, -8f);
-                    c1HintText.alignment = TextAnchor.MiddleLeft;
-                    c1HintText.fontSize = 15;
-                    c1HintText.resizeTextMinSize = 12;
-                    c1HintText.resizeTextMaxSize = 15;
-                }
-            }
-            else
-            {
-                // Clean 50px capsule aligned with Back button height during TapMilo / PaperWipe
-                c1HeaderRoot.offsetMin = new Vector2(68f, -108f);
-                c1HeaderRoot.offsetMax = new Vector2(-12f, -58f);
-                if (c1HintText != null)
-                {
-                    c1HintText.rectTransform.anchorMin = new Vector2(0f, 0f);
-                    c1HintText.rectTransform.anchorMax = new Vector2(1f, 1f);
-                    c1HintText.rectTransform.offsetMin = new Vector2(15f, 0f);
-                    c1HintText.rectTransform.offsetMax = new Vector2(-15f, 0f);
-                    c1HintText.alignment = TextAnchor.MiddleCenter;
-                    c1HintText.fontSize = 15;
-                    c1HintText.resizeTextMinSize = 12;
-                    c1HintText.resizeTextMaxSize = 15;
-                }
-            }
-
-            if (c1TrackArea != null) c1TrackArea.gameObject.SetActive(showProgress);
-            if (c1CountLabel != null) c1CountLabel.gameObject.SetActive(showProgress);
-            if (c1GoalStar != null) c1GoalStar.gameObject.SetActive(showProgress);
+            scanHeader.SetProgressVisible(showProgress);
         }
 
         private static UiShape CreateC1Ring(RectTransform parent, string name, float size, float borderWidth, Color borderColor)
@@ -353,13 +166,7 @@ namespace RungChuongVang
             c1SpatialCuesVisible = true;
             HideAllC1SpatialCues();
             ApplyC1HeaderLayout(showProgress: false);
-            SetChapterOneHint(initialHint);
-        }
-
-        private void SetChapterOneHint(string hint)
-        {
-            if (c1HintText != null && !string.IsNullOrEmpty(hint))
-                c1HintText.text = hint;
+            scanHeader.SetHint(initialHint);
         }
 
         private Vector2 ViewportToCoachLocal(Vector2 vp)
@@ -427,19 +234,8 @@ namespace RungChuongVang
                     c1HeaderGlow.color = new Color(1f, 0.88f, 0.36f, 0f);
                 }
 
-                if (c1StarPopTimer > 0f && c1GoalStar != null)
-                {
-                    c1StarPopTimer = Mathf.Max(0f, c1StarPopTimer - dt);
-                    float u = 1f - (c1StarPopTimer / 0.42f);
-                    float sc = 1f + Mathf.Sin(u * Mathf.PI) * 0.30f;
-                    c1GoalStar.localScale = Vector3.one * sc;
-                    c1GoalStar.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(u * Mathf.PI * 2f) * 14f);
-                    if (c1StarPopTimer <= 0f)
-                    {
-                        c1GoalStar.localScale = Vector3.one;
-                        c1GoalStar.localRotation = Quaternion.identity;
-                    }
-                }
+                if (c1StarPopTimer > 0f && c1GoalStar)
+                    AnimateChapterStar(c1GoalStar, ref c1StarPopTimer, dt);
             }
 
             // 2) Live 3D-Projected Spatial Tutorial Coach (instantly hides when CueKind == None — zero stuck rings!)

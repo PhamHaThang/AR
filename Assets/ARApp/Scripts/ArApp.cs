@@ -298,6 +298,8 @@ namespace RungChuongVang
             UpdateTollBoothRewardMotion();
             UpdateChapterOneHud();
             UpdateChapterTwoHud();
+            if (current == ScreenId.Scan)
+                scanHeader?.Tick(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
         }
 
         private void UpdateSafeArea()

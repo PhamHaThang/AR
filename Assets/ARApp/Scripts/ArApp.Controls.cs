@@ -267,6 +267,11 @@ namespace RungChuongVang
 
         private void ShowMessage(ScreenId screen, string value)
         {
+            if (screen == ScreenId.Scan && scanHeader != null)
+            {
+                scanHeader.SetHint(value);
+                return;
+            }
             if (messages.TryGetValue(screen, out Text message))
                 message.text = value;
         }
@@ -956,51 +961,8 @@ namespace RungChuongVang
                 previewButton.onClick.AddListener(() => bookScanner?.RecognizePreview());
             }
             AddBack(screen);
-            // Unified warm-cream 3D-bevel storybook pill matched 1:1 with the C1 & C2 in-game top HUD!
-            scanGuide = new GameObject("Hướng dẫn nhận diện", typeof(RectTransform)).GetComponent<RectTransform>();
-            scanGuide.SetParent(root, false);
-            scanGuide.anchorMin = new Vector2(0f, 1f);
-            scanGuide.anchorMax = new Vector2(1f, 1f);
-            scanGuide.pivot = new Vector2(0.5f, 1f);
-            scanGuide.offsetMin = new Vector2(68f, -108f);
-            scanGuide.offsetMax = new Vector2(-12f, -58f);
-
-            var guideAmb = new GameObject("Bóng mềm", typeof(RectTransform)).AddComponent<UiShape>();
-            guideAmb.transform.SetParent(scanGuide, false);
-            AppScreenLayout.Stretch(guideAmb.rectTransform, new Vector2(2f, -7f), new Vector2(-2f, -2f));
-            guideAmb.color = ThinkingAmbientShadow;
-            guideAmb.radius = 22f;
-            guideAmb.raycastTarget = false;
-
-            var guideBevel = new GameObject("Bóng nổi 3D", typeof(RectTransform)).AddComponent<UiShape>();
-            guideBevel.transform.SetParent(scanGuide, false);
-            AppScreenLayout.Stretch(guideBevel.rectTransform, new Vector2(0f, -4f), new Vector2(0f, -4f));
-            guideBevel.color = SettingsShadow;
-            guideBevel.radius = 22f;
-            guideBevel.raycastTarget = false;
-
-            var guideFace = new GameObject("Nền hướng dẫn", typeof(RectTransform)).AddComponent<UiShape>();
-            guideFace.transform.SetParent(scanGuide, false);
-            AppScreenLayout.Stretch(guideFace.rectTransform);
-            guideFace.color = Cream;
-            guideFace.border = CardBorder;
-            guideFace.borderWidth = 1.5f;
-            guideFace.radius = 22f;
-            guideFace.raycastTarget = false;
-
-            var statusText = new GameObject("Trạng thái AR", typeof(RectTransform)).AddComponent<Text>();
-            statusText.transform.SetParent(scanGuide, false);
-            AppScreenLayout.Stretch(statusText.rectTransform, new Vector2(15f, 0f), new Vector2(-15f, 0f));
-            statusText.font = boldFont ? boldFont : bodyFont;
-            statusText.fontSize = 15;
-            statusText.resizeTextForBestFit = true;
-            statusText.resizeTextMinSize = 12;
-            statusText.resizeTextMaxSize = 15;
-            statusText.fontStyle = FontStyle.Bold;
-            statusText.alignment = TextAnchor.MiddleCenter;
-            statusText.color = Ink;
-            statusText.raycastTarget = false;
-            messages[screen] = statusText;
+            // One persistent card for scan, C1 and C2, including tracking loss and reacquisition.
+            scanHeader = CreateChapterHeader(root);
             TextButton(ScreenId.StickerPrize, "sticker-ok", "OK", () => Open(ScreenId.Stickers, true));
             AddBack(ScreenId.StickerPrize);
         }
@@ -1089,13 +1051,8 @@ namespace RungChuongVang
 
         private void ShowChapterHint(string hint)
         {
-            if (thinkingPage != null) return;
-            if (assemblyPage != null)
-            {
-                SetChapterOneHint(hint);
-                return;
-            }
-            ShowMessage(ScreenId.Scan, hint);
+            if (!string.IsNullOrEmpty(hint))
+                scanHeader.SetHint(hint);
         }
 
         private void OnPageVisibilityChanged(BookPageContent page)
@@ -1117,7 +1074,8 @@ namespace RungChuongVang
             thinkingPage = page as IThinkingMeterPage;
             bool visible = page != null;
             scanOverlay.gameObject.SetActive(!visible);
-            scanGuide.gameObject.SetActive(!visible);
+            scanHeader.Root.gameObject.SetActive(!visible || guidedPage != null);
+            scanHeader.SetProgressVisible(false);
             var audio = ArAudioManager.Instance;
             if (!visible)
             {
@@ -1125,9 +1083,9 @@ namespace RungChuongVang
                 if (current == ScreenId.Scan)
                     audio?.PlayBgm(ArAudioManager.BgmTrack.ScanAmbient, 0.5f);
                 ShowRewardBanner(false);
-                ShowChapterOneHud(false);
-                ShowChapterTwoHud(false);
-                ShowMessage(ScreenId.Scan, "Hướng camera vào trang sách có hình AR");
+                ShowMessage(ScreenId.Scan, UseDeviceAR
+                    ? "Hướng camera vào trang sách có hình AR"
+                    : "Chạm vào ảnh để thử nhận diện");
             }
             else if (!wasVisible)
             {
@@ -1139,13 +1097,11 @@ namespace RungChuongVang
                 guidedPage.RewardReadyChanged += OnGuidedRewardReady;
                 if (thinkingPage == null && assemblyPage == null)
                 {
-                    scanGuide.gameObject.SetActive(true);
                     ShowChapterHint(guidedPage.Hint);
                     ShowRewardBanner(guidedPage.IsRewardReady, guidedPage.RewardCaption);
                 }
                 else
                 {
-                    scanGuide.gameObject.SetActive(false);
                     if (assemblyPage != null)
                         ShowRewardBanner(guidedPage.IsRewardReady, guidedPage.RewardCaption);
                     else
@@ -1201,6 +1157,7 @@ namespace RungChuongVang
             ShowRewardBanner(false);
             ShowChapterOneHud(false);
             ShowChapterTwoHud(false);
+            scanHeader?.Reset();
             if (scanStart != null)
             {
                 StopCoroutine(scanStart);
