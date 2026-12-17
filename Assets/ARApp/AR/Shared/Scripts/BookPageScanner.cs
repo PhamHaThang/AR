@@ -31,6 +31,7 @@ namespace RungChuongVang
         private float lostTime, previewAspect;
         public bool IsTracking(BookPageContent page) => visible && lostTime == 0 && active == page;
         public bool HasPreview => previewContent != null;
+        internal ChapterSpatialHud ActiveHud => visible ? active.GetSpatialHud(origin.Camera) : null;
         public event Action<BookPageContent> VisibilityChanged;
         public event Action<Chapter> MissionCompleted;
 
@@ -88,7 +89,8 @@ namespace RungChuongVang
             camera.GetComponent<ARCameraManager>().enabled = false;
             camera.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>().enabled = false;
             origin.enabled = false;
-            camera.stereoTargetEye = StereoTargetEyeMask.None;
+            if (!UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline)
+                camera.stereoTargetEye = StereoTargetEyeMask.None;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color32(51, 64, 69, 255);
             if (!HasPreview) return;

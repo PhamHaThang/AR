@@ -299,7 +299,12 @@ namespace RungChuongVang
             UpdateChapterOneHud();
             UpdateChapterTwoHud();
             if (current == ScreenId.Scan)
-                scanHeader?.Tick(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+            {
+                float hudDelta = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                scanHeader?.Tick(hudDelta);
+                TickQuestRibbon(hudDelta);
+                UpdateSpatialHud();
+            }
         }
 
         private void UpdateSafeArea()

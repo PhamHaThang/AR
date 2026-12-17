@@ -6,6 +6,149 @@ namespace RungChuongVang
     public sealed partial class ArApp
     {
         private ChapterProgressHeader scanHeader;
+        private ChapterSpatialHud activeSpatialHud;
+        private RectTransform questRibbon;
+        private Text questTitle;
+        private CanvasGroup questGroup;
+        private Image questShine;
+        private Image[] questStars;
+        private float questAge, questPulseAge;
+        private bool questCelebrating, questClosing;
+        private const float RibbonHeight = 44f;
+        private const float RibbonOffset = 12f;
+        private const float RibbonEnterDuration = .36f;
+        private const float RibbonPulseDuration = .52f;
+
+        private void SetQuestRibbon(string title)
+        {
+            if (string.IsNullOrEmpty(title))
+            {
+                if (questRibbon) questRibbon.gameObject.SetActive(false);
+                return;
+            }
+            if (!questRibbon)
+            {
+                questRibbon = CreateQuestRibbon(scanHeader.Box, "Nhiệm vụ AR", title, RibbonHeight, RibbonOffset, 15);
+                questRibbon.sizeDelta = new Vector2(282f, RibbonHeight);
+                if (questRibbon.TryGetComponent<Image>(out var banner)) banner.preserveAspect = false;
+                questGroup = questRibbon.gameObject.AddComponent<CanvasGroup>();
+                questGroup.blocksRaycasts = false;
+                questGroup.interactable = false;
+                questTitle = questRibbon.GetComponentInChildren<Text>(true);
+                AppScreenLayout.Stretch(questTitle.rectTransform, new Vector2(28f, 7f), new Vector2(-28f, -1f));
+                questTitle.resizeTextForBestFit = true;
+                questTitle.resizeTextMinSize = 13;
+                questTitle.resizeTextMaxSize = 16;
+                questShine = CreateRibbonEffect("Ánh sáng", GetSoftGlowSprite(), new Vector2(90f, 42f));
+                questShine.transform.SetAsFirstSibling();
+                questStars = new Image[4];
+                for (int i = 0; i < questStars.Length; i++)
+                    questStars[i] = CreateRibbonEffect("Sao thưởng", defaults.c2ProgressGoalStar, Vector2.one * 18f);
+                questRibbon.gameObject.SetActive(false);
+            }
+            // Score events also refresh the title. Only unfold on a new recognition.
+            if (questRibbon.gameObject.activeSelf && questTitle.text == title) return;
+            questTitle.text = title;
+            if (questRibbon.gameObject.activeSelf) return;
+            questAge = 0f;
+            questPulseAge = 1f;
+            questCelebrating = questClosing = false;
+            questRibbon.gameObject.SetActive(true);
+            TickQuestRibbon(0f);
+        }
+
+        private Image CreateRibbonEffect(string name, Sprite sprite, Vector2 size)
+        {
+            var image = new GameObject(name, typeof(RectTransform)).AddComponent<Image>();
+            image.transform.SetParent(questRibbon, false);
+            image.rectTransform.sizeDelta = size;
+            image.sprite = sprite;
+            image.raycastTarget = false;
+            image.enabled = false;
+            return image;
+        }
+
+        private void PulseQuestRibbon(bool complete = false, bool close = false)
+        {
+            if (!questRibbon || !questRibbon.gameObject.activeSelf || questClosing) return;
+            questPulseAge = 0f;
+            questCelebrating = complete;
+            questClosing = close;
+        }
+
+        private void TickQuestRibbon(float dt)
+        {
+            if (!questRibbon || !questRibbon.gameObject.activeSelf) return;
+            bool idle = questAge >= RibbonEnterDuration && questPulseAge >= RibbonPulseDuration;
+            questAge += dt;
+            questPulseAge += dt;
+            float y = RibbonOffset + 1.2f * Mathf.Sin(questAge * 2f);
+            if (idle)
+            {
+                questRibbon.anchoredPosition = Vector2.up * y;
+                return;
+            }
+            // Fold away before C1's reward banner slides in. Tracking loss hides instantly.
+            float exit = questClosing ? Mathf.InverseLerp(.26f, .45f, questPulseAge) : 0f;
+            if (exit >= 1f)
+            {
+                SetQuestRibbon(null);
+                return;
+            }
+            float enter = Mathf.Clamp01(questAge / RibbonEnterDuration);
+            float tail = 1f - enter;
+            float unfold = 1f - tail * tail * (2.45f * tail - 1.45f);
+            float pulse = Mathf.Clamp01(questPulseAge / (questClosing ? .32f : RibbonPulseDuration));
+            float wave = Mathf.Sin(pulse * Mathf.PI);
+            float scale = 1f + wave * (questCelebrating ? .065f : .035f);
+            float width = Mathf.LerpUnclamped(.3f, 1f, unfold) * (1f - .5f * exit * exit);
+            questRibbon.localScale = new Vector3(width * scale, scale, 1f);
+            questRibbon.anchoredPosition = Vector2.up * (y + 3f * wave - 5f * tail * tail);
+            questGroup.alpha = Mathf.SmoothStep(0f, 1f, enter * 2f) * (1f - exit);
+            questTitle.canvasRenderer.SetAlpha(Mathf.SmoothStep(0f, 1f, (enter - .3f) * 2f) *
+                (1f - Mathf.Clamp01(exit * 2f)));
+
+            questShine.enabled = pulse < 1f;
+            if (questShine.enabled)
+            {
+                questShine.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(-90f, 90f, pulse), 2f);
+                questShine.color = new Color(1f, 1f, .88f, .8f * wave);
+            }
+            for (int i = 0; i < questStars.Length; i++)
+            {
+                var star = questStars[i];
+                star.enabled = questCelebrating && pulse < 1f && star.sprite;
+                if (!star.enabled) continue;
+                float side = i % 2 == 0 ? -1f : 1f;
+                float x = i < 2 ? 115f : 86f;
+                star.rectTransform.anchoredPosition = new Vector2(side * (x + 28f * pulse),
+                    10f + (i < 2 ? 33f : 48f) * pulse);
+                star.rectTransform.localRotation = Quaternion.Euler(0f, 0f, side * (pulse * 85f - 40f));
+                star.rectTransform.localScale = Vector3.one * wave * (i < 2 ? 1f : .72f);
+            }
+        }
+
+        private void UpdateSpatialHud()
+        {
+            bool spatial = defaults && ((assemblyPage != null && defaults.c1SpatialHud) ||
+                                        (thinkingPage != null && defaults.c2SpatialHud));
+            var panel = spatial && bookScanner ? bookScanner.ActiveHud : null;
+            // A fixed envelope keeps bobbing and score pulses from toggling screen fallback.
+            float topInset = questRibbon && questRibbon.gameObject.activeSelf
+                ? RibbonOffset + RibbonHeight * .5f + 5f : 0f;
+            SetSpatialHud(panel != null && panel.Fit(scanHeader.Root.rect.size, assemblyPage != null, topInset) ? panel : null);
+        }
+
+        private void SetSpatialHud(ChapterSpatialHud panel)
+        {
+            if (activeSpatialHud == panel) return;
+            // Return the shared card to the screen before hiding or destroying a chapter.
+            scanHeader.Box.SetParent(panel != null ? panel.Face : scanHeader.Root, false);
+            AppScreenLayout.Stretch(scanHeader.Box);
+            if (activeSpatialHud?.Face) activeSpatialHud.Face.gameObject.SetActive(false);
+            activeSpatialHud = panel;
+            if (panel != null) panel.Face.gameObject.SetActive(true);
+        }
 
         private sealed class ChapterProgressHeader
         {

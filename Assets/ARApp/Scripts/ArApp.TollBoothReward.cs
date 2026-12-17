@@ -71,41 +71,7 @@ namespace RungChuongVang
             AddConfettiPiece(rewardBannerRoot, new Vector2(-26f, -20f), new Vector2(9f, 13f), -24f, ConfettiGold, rightSide: true);
             AddConfettiPiece(rewardBannerRoot, new Vector2(-44f, -34f), new Vector2(8f, 11f), 26f, ConfettiMint, rightSide: true);
 
-            // Official Figma golden ribbon banner (reused directly from ScreenId.StickerPrize [3342:11363])
-            Image ribbonSource = GetGraphic<Image>(ScreenId.StickerPrize, "3342:11363");
-            var ribbonRect = new GameObject("Ruy băng hoàn thành", typeof(RectTransform)).GetComponent<RectTransform>();
-            ribbonRect.SetParent(rewardBannerRoot, false);
-            ribbonRect.anchorMin = new Vector2(0.5f, 1f);
-            ribbonRect.anchorMax = new Vector2(0.5f, 1f);
-            ribbonRect.pivot = new Vector2(0.5f, 0.5f);
-            ribbonRect.sizeDelta = new Vector2(224f, 55f);
-            ribbonRect.anchoredPosition = new Vector2(0f, 3f);
-
-            if (ribbonSource != null && ribbonSource.sprite != null)
-            {
-                var ribbonImg = ribbonRect.gameObject.AddComponent<Image>();
-                ribbonImg.sprite = ribbonSource.sprite;
-                ribbonImg.preserveAspect = true;
-                ribbonImg.raycastTarget = false;
-            }
-            else
-            {
-                var fallback = ribbonRect.gameObject.AddComponent<UiShape>();
-                fallback.color = Gold;
-                fallback.radius = 18f;
-                fallback.raycastTarget = false;
-            }
-
-            // Official Ribbon typography: Baloo 2 ExtraBold, 19px, RibbonInk (#775B10)
-            var ribbonLabel = new GameObject("Nhãn ruy băng", typeof(RectTransform)).AddComponent<Text>();
-            ribbonLabel.transform.SetParent(ribbonRect, false);
-            AppScreenLayout.Stretch(ribbonLabel.rectTransform, new Vector2(18f, 8f), new Vector2(-18f, -2f));
-            ribbonLabel.font = heavyTitleFont ? heavyTitleFont : titleFont;
-            ribbonLabel.fontSize = 19;
-            ribbonLabel.color = RibbonInk;
-            ribbonLabel.alignment = TextAnchor.MiddleCenter;
-            ribbonLabel.text = "HOÀN THÀNH!";
-            ribbonLabel.raycastTarget = false;
+            CreateQuestRibbon(rewardBannerRoot, "Ruy băng hoàn thành", "HOÀN THÀNH!", 55f, 3f, 19);
 
             // Clear, large kid-friendly instruction line (Baloo 2 Bold, 19px, Ink #3B3024)
             var caption = new GameObject("Gợi ý chiêm ngưỡng", typeof(RectTransform)).AddComponent<Text>();
@@ -142,6 +108,41 @@ namespace RungChuongVang
             TextButton(rewardButtonVisual, "Nhận sticker", OnClaimTollBoothReward);
 
             rewardBannerRoot.gameObject.SetActive(false);
+        }
+
+        private RectTransform CreateQuestRibbon(RectTransform parent, string name, string title,
+            float height, float offset, int fontSize)
+        {
+            var ribbon = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            ribbon.SetParent(parent, false);
+            ribbon.anchorMin = ribbon.anchorMax = new Vector2(.5f, 1f);
+            ribbon.sizeDelta = new Vector2(224f, height);
+            ribbon.anchoredPosition = new Vector2(0f, offset);
+            var source = GetGraphic<Image>(ScreenId.StickerPrize, "3342:11363");
+            if (source && source.sprite)
+            {
+                var image = ribbon.gameObject.AddComponent<Image>();
+                image.sprite = source.sprite;
+                image.preserveAspect = true;
+                image.raycastTarget = false;
+            }
+            else
+            {
+                var fallback = ribbon.gameObject.AddComponent<UiShape>();
+                fallback.color = Gold;
+                fallback.radius = 18f;
+                fallback.raycastTarget = false;
+            }
+            var label = new GameObject("Nhãn ruy băng", typeof(RectTransform)).AddComponent<Text>();
+            label.transform.SetParent(ribbon, false);
+            AppScreenLayout.Stretch(label.rectTransform, new Vector2(18f, 8f), new Vector2(-18f, -2f));
+            label.font = heavyTitleFont ? heavyTitleFont : titleFont;
+            label.fontSize = fontSize;
+            label.color = RibbonInk;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.text = title;
+            label.raycastTarget = false;
+            return ribbon;
         }
 
         private static void AddConfettiPiece(RectTransform parent, Vector2 offset, Vector2 size,

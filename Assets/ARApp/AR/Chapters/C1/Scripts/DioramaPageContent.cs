@@ -36,6 +36,7 @@ namespace RungChuongVang
         private Renderer[] miloSubjects;
         private Renderer[] boothSubjects;
         private Camera activeCamera;
+        private float framedAspect;
         private Camera previewCamera;
         private Vector3 miloView, boothView;
         private Quaternion previewBaseRotation;
@@ -84,7 +85,7 @@ namespace RungChuongVang
             remove => AdmireStateChanged -= value;
         }
         bool IGuidedBookPage.IsRewardReady => IsAdmiring;
-        string IGuidedBookPage.RewardCaption => "Xoay ngắm trạm rồi nhận quà nhé!";
+        string IGuidedBookPage.RewardCaption => "Chạm nút xanh để nhận sticker nhé!";
         string IGuidedBookPage.Hint => Hint;
         void IGuidedBookPage.ClaimReward() => ClaimReward();
         void IGuidedBookPage.OnTrackingLost() => OnTrackingLost();
@@ -155,34 +156,27 @@ namespace RungChuongVang
 
         internal string Hint => step switch
         {
-            Step.TapMilo => "Chạm vào bạn Milo để chơi nhé!",
-            Step.PaperWipe => "Ú òa! Xây trạm thu phí nào!",
+            Step.TapMilo => "Chạm vào Milo để bắt đầu!",
+            Step.PaperWipe => $"Cùng ghép {assemblyGame.TotalCount} mảnh nhé!",
             Step.AssembleBooth => BuildAssembleHint(),
-            Step.AdmireBooth => "Hoan hô! Bé xây xong trạm rồi!",
+            Step.AdmireBooth => "Xoay trạm để ngắm nhé!",
             _ => "Hoàn thành trạm thu phí!"
         };
 
         private string BuildAssembleHint()
         {
-            if (assemblyGame.ReleasedCount == 0)
-                return "Chạm hộp mở mảnh đầu nhé!";
-            if (assemblyGame.PlacedCount == 0)
-            {
-                if (assemblyGame.IsDragInSnapZone)
-                    return "Thả tay ra ngay nào!";
-                return assemblyGame.IsDragging
-                    ? "Đưa mảnh vào ô sáng xanh lá!"
-                    : "Kéo mảnh vào ô sáng vàng!";
-            }
-            if (assemblyGame.RemainingInBox > 0 && assemblyGame.PlacedCount >= assemblyGame.ReleasedCount)
-                return assemblyGame.PlacedCount == 1
-                    ? "Giỏi quá! Chạm hộp mở tiếp!"
-                    : "Chạm hộp lấy thêm mảnh!";
-            if (assemblyGame.RemainingInBox > 0)
-                return "Kéo mảnh vào ô phát sáng!";
-            if (assemblyGame.PlacedCount == assemblyGame.TotalCount - 1)
-                return "Còn 1 mảnh cuối nữa thôi!";
-            return "Cố lên! Sắp xong trạm rồi!";
+            if (assemblyGame.IsDragInSnapZone)
+                return "Đúng rồi! Thả tay nhé!";
+            if (assemblyGame.IsDragging)
+                return "Đưa mảnh vào ô sáng!";
+            int loose = assemblyGame.ReleasedCount - assemblyGame.PlacedCount;
+            if (loose > 1)
+                return "Chọn một mảnh để kéo!";
+            if (loose == 1)
+                return "Kéo mảnh vào ô vàng!";
+            return assemblyGame.ReleasedCount == 0
+                ? "Chạm hộp lấy mảnh ghép!"
+                : "Chạm hộp lấy mảnh tiếp!";
         }
 
         internal override void Prepare(Camera camera)
@@ -234,7 +228,12 @@ namespace RungChuongVang
 
         internal override void FramePreview(Camera camera, Renderer page)
         {
+            // After the box opens the meshes move independently. Framing their live
+            // bounds again on reacquisition would zoom out to include loose pieces.
+            if (previewCamera == camera && Mathf.Approximately(framedAspect, camera.aspect))
+                return;
             previewCamera = camera;
+            framedAspect = camera.aspect;
             BookPageScanner.FrameFromReader(camera, page, miloSubjects);
             miloView = camera.transform.position;
             previewBaseRotation = camera.transform.rotation;

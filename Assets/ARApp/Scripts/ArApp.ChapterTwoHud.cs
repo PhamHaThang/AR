@@ -15,7 +15,6 @@ namespace RungChuongVang
         private UiShape thinkingCarFallback;
         private RectTransform thinkingGoalStar;
         private float thinkingStarTimer;
-        private Text thinkingCountLabel;
 
         private readonly int[] milestoneThresholds = { 3, 6, 9 };
         private RectTransform[] milestoneGems;
@@ -66,7 +65,6 @@ namespace RungChuongVang
             thinkingFill = header.Fill;
             thinkingGlow = header.Glow;
             thinkingGoalStar = header.Star;
-            thinkingCountLabel = header.Count;
             var trackArea = thinkingHudRoot;
 
             // Milestone gems at 3 - 6 - 9 (sprout into glowing green-gold star gems when reached!)
@@ -229,6 +227,12 @@ namespace RungChuongVang
             return rt;
         }
 
+        private void UpdateChapterTwoQuest()
+        {
+            scanHeader.Count.text = $"{thinkingShownLevel}/{thinkingMaxLevel}";
+            SetQuestRibbon(thinkingShownLevel >= thinkingMaxLevel ? "HOÀN THÀNH!" : "Giúp Milo thoát vùng Đờ Đẫn");
+        }
+
         private void ShowChapterTwoHud(bool show, int level = 0, int maxLevel = 10, bool showGuide = false)
         {
             thinkingHudVisible = show;
@@ -257,6 +261,7 @@ namespace RungChuongVang
             thinkingShownLevel = Mathf.Clamp(level, 0, thinkingMaxLevel);
             thinkingTargetRatio = thinkingShownLevel / (float)thinkingMaxLevel;
             thinkingFillRatio = thinkingTargetRatio;
+            UpdateChapterTwoQuest();
             scanHeader.SetHint(thinkingPage?.Hint ?? "Kéo xe nhặt chữ J và các số!");
             scanHeader.SetProgressVisible(true);
             thinkingGlowTimer = 0f;
@@ -278,9 +283,11 @@ namespace RungChuongVang
             EnsureChapterTwoHud();
             thinkingShownLevel = Mathf.Clamp(level, 0, thinkingMaxLevel);
             thinkingTargetRatio = thinkingShownLevel / (float)thinkingMaxLevel;
+            UpdateChapterTwoQuest();
 
             if (delta > 0)
             {
+                if (thinkingShownLevel >= thinkingMaxLevel) PulseQuestRibbon(complete: true);
                 thinkingGlowTimer = 0.55f;
                 thinkingStarTimer = 0.42f;
                 thinkingRedFlashTimer = 0f;
@@ -301,8 +308,16 @@ namespace RungChuongVang
             for (int i = 0; i < milestoneThresholds.Length; i++)
             {
                 bool hit = thinkingShownLevel >= milestoneThresholds[i];
+                if (!animateNew)
+                {
+                    milestonePopTimers[i] = 0f;
+                    milestoneGems[i].localScale = Vector3.one;
+                }
                 if (hit && !milestoneReached[i] && animateNew)
+                {
                     milestonePopTimers[i] = 0.45f;
+                    if (thinkingShownLevel < thinkingMaxLevel) PulseQuestRibbon();
+                }
                 milestoneReached[i] = hit;
 
                 if (milestoneIdleDots != null && milestoneIdleDots[i])
@@ -335,8 +350,6 @@ namespace RungChuongVang
 
         private void ApplyThinkingBarVisuals()
         {
-            if (thinkingCountLabel)
-                thinkingCountLabel.text = $"{thinkingShownLevel}/{thinkingMaxLevel}";
             float r = Mathf.Clamp01(thinkingFillRatio);
             if (thinkingFill)
             {

@@ -57,8 +57,10 @@ namespace RungChuongVang
         [Header("Quét ảnh AR")]
         [InspectorName("Bộ quét bốn chương")] public BookPageScanner bookScanner;
         [InspectorName("Chương xem thử trong Editor")] public BookPageScanner.Chapter previewChapter;
+        [InspectorName("Nhiệm vụ C1 trong không gian AR")] public bool c1SpatialHud = true;
 
         [Header("Giao diện tiến trình Chương 2")]
+        [InspectorName("Bảng điểm trong không gian AR")] public bool c2SpatialHud = true;
         public Sprite c2ProgressCarIcon;
         public Sprite c2ProgressGoalStar;
         public Sprite c2ProgressMilestoneGem;

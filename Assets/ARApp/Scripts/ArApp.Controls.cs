@@ -1057,6 +1057,8 @@ namespace RungChuongVang
 
         private void OnPageVisibilityChanged(BookPageContent page)
         {
+            SetQuestRibbon(null);
+            if (!page) SetSpatialHud(null);
             bool wasVisible = scanOverlay != null && !scanOverlay.gameObject.activeSelf;
             if (guidedPage != null)
             {
@@ -1135,11 +1137,17 @@ namespace RungChuongVang
                 ShowRewardBanner(false);
                 return;
             }
+            if (assemblyPage != null && ready) PulseQuestRibbon(complete: true, close: true);
             ShowRewardBanner(ready, guidedPage?.RewardCaption);
         }
 
         private void StopCamera()
         {
+            SetQuestRibbon(null);
+            // During scene teardown the AR rig may have already destroyed its child card.
+            bool hasHeader = scanHeader != null && scanHeader.Box && scanHeader.Root;
+            if (hasHeader) SetSpatialHud(null);
+            else activeSpatialHud = null;
             ArAudioManager.Instance?.StopVoice();
             if (guidedPage != null)
             {
@@ -1157,7 +1165,7 @@ namespace RungChuongVang
             ShowRewardBanner(false);
             ShowChapterOneHud(false);
             ShowChapterTwoHud(false);
-            scanHeader?.Reset();
+            if (hasHeader) scanHeader.Reset();
             if (scanStart != null)
             {
                 StopCoroutine(scanStart);

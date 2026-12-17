@@ -154,6 +154,7 @@ namespace RungChuongVang
             }
 
             EnsureChapterOneHud();
+            SetQuestRibbon(assemblyPage.IsRewardReady ? null : "Cùng Milo lắp trạm thu phí kì lạ");
             c1HudRoot.gameObject.SetActive(true);
             c1LastPlaced = -1;
             c1FillRatio = 0f;
@@ -201,6 +202,7 @@ namespace RungChuongVang
                     {
                         c1GlowTimer = 0.55f;
                         c1StarPopTimer = 0.42f;
+                        if (g.PlacedCount < g.TotalCount) PulseQuestRibbon();
                     }
                     c1LastPlaced = g.PlacedCount;
                     if (c1CountLabel != null)
