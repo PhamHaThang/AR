@@ -508,10 +508,19 @@ namespace RungChuongVang
             button.transition = Selectable.Transition.None;
             var feedback = target.gameObject.AddComponent<ControlFeedback>();
             feedback.Initialize(target);
-            button.onClick.AddListener(() => activate());
+            BindButtonAction(button, activate);
             if (screen.HasValue)
                 firstControl.TryAdd(screen.Value, button);
             return button;
+        }
+
+        private static void BindButtonAction(Button button, Action activate)
+        {
+            button.onClick.AddListener(() =>
+            {
+                activate();
+                ArAudioManager.Instance?.PlayButtonTap();
+            });
         }
 
         private Button Hit(ScreenId screen, string name, float x, float y, float w, float h, Action activate,
@@ -546,7 +555,6 @@ namespace RungChuongVang
         {
             SetOpacity(pressedAlpha);
             if (useScale) targetScale = 0.94f;
-            ArAudioManager.Instance?.PlayButtonTap();
         }
         public void OnPointerUp(PointerEventData eventData)
         {

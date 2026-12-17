@@ -67,7 +67,7 @@ namespace RungChuongVang
             var button = target.gameObject.AddComponent<FigmaTextButton>();
             button.targetGraphic = target;
             button.Initialize(visual);
-            button.onClick.AddListener(() => action());
+            BindButtonAction(button, action);
             return button;
         }
 
@@ -819,7 +819,7 @@ namespace RungChuongVang
                 Refresh(on, instant: false);
                 PlayerPrefs.SetInt(key, on ? 1 : 0);
                 changed?.Invoke(on);
-                ArAudioManager.Instance?.PlayButtonTap();
+                ArAudioManager.Instance?.PlayButtonTap(changingTouchFeedback: name == "Phản hồi chạm");
                 if (on && Application.isMobilePlatform)
                     Handheld.Vibrate();
                 PlayerPrefs.Save();
@@ -1121,7 +1121,6 @@ namespace RungChuongVang
             var audio = ArAudioManager.Instance;
             if (!visible)
             {
-                audio?.StopArLoops();
                 audio?.StopVoice();
                 if (current == ScreenId.Scan)
                     audio?.PlayBgm(ArAudioManager.BgmTrack.ScanAmbient, 0.5f);
@@ -1163,7 +1162,6 @@ namespace RungChuongVang
             if (thinkingPage != null)
             {
                 audio?.PlayBgm(ArAudioManager.BgmTrack.C2Forest, 0.5f);
-                audio?.SetChapterTwoForestBlend(thinkingPage.ThinkingLevel / (float)Mathf.Max(1, thinkingPage.MaxThinkingLevel));
                 thinkingPage.ThinkingChanged += OnThinkingChanged;
                 thinkingPage.DragGuideChanged += SetChapterTwoDragGuide;
                 ShowChapterTwoHud(true, thinkingPage.ThinkingLevel, thinkingPage.MaxThinkingLevel, thinkingPage.ShowDragGuide);
@@ -1186,7 +1184,6 @@ namespace RungChuongVang
 
         private void StopCamera()
         {
-            ArAudioManager.Instance?.StopArLoops();
             ArAudioManager.Instance?.StopVoice();
             if (guidedPage != null)
             {

@@ -11,6 +11,7 @@ namespace RungChuongVang
         private List<EntranceLayer> playingEntrance;
         private float entranceElapsed;
         private int entranceWarmupFrames;
+        private float introLogoDelay;
         private int guideDirection;
         private readonly Dictionary<ScreenId, Image> tabArtwork = new();
         private Image outgoingTabs, incomingTabs;
@@ -527,19 +528,20 @@ namespace RungChuongVang
             RectTransform ridiRoot = LayerAt(intro, "3635:8359");
             string[] tileNames = { "Tile_R", "Tile_I1", "Tile_D", "Tile_I2" };
             bool hasSplitTiles = ridiRoot != null && ridiRoot.Find("Tile_R") != null;
+            introLogoDelay = hasSplitTiles ? .60f : .68f;
             if (hasSplitTiles)
             {
                 for (int i = 0; i < tileNames.Length; i++)
                 {
                     RectTransform tile = ridiRoot.Find(tileNames[i]) as RectTransform;
-                    Register(intro, tile, .60f + i * .08f, .40f, new Vector2(0, -34), .42f);
+                    Register(intro, tile, introLogoDelay + i * .08f, .40f, new Vector2(0, -34), .42f);
                 }
                 RectTransform cornerStar = ridiRoot.Find("Star_TileCorner") as RectTransform;
                 Register(intro, cornerStar, .94f, .36f, new Vector2(0, -14), .20f);
             }
             else
             {
-                Add(intro, "3635:8359", .68f, .52f, y: -44, scale: .84f); // Ridi wordmark fallback
+                Add(intro, "3635:8359", introLogoDelay, .52f, y: -44, scale: .84f); // Ridi wordmark fallback
             }
 
             Add(intro, "3635:8345", .78f, .34f, scale: .25f);         // Sparkle 1
@@ -770,7 +772,11 @@ namespace RungChuongVang
             if (playingEntrance == null)
                 return;
             // Clamp dt per frame so a single cold-start hitch can never make foreground layers snap or jump!
+            float previousElapsed = entranceElapsed;
             entranceElapsed += dt;
+            // Follow the animation clock through cold-start stalls and skip the cue if Intro was dismissed.
+            if (current == ScreenId.Intro && previousElapsed <= introLogoDelay && entranceElapsed > introLogoDelay)
+                ArAudioManager.Instance?.PlayIntroSparkle();
             bool finished = true;
             foreach (var layer in playingEntrance)
                 finished &= layer.Apply(entranceElapsed, guideDirection);

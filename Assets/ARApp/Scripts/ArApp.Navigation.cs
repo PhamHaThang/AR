@@ -152,7 +152,10 @@ namespace RungChuongVang
             TextButton(ScreenId.Name, "3249:10054", "Tiếp tục", () =>
             {
                 if (string.IsNullOrWhiteSpace(setupName.text))
+                {
+                    ArAudioManager.Instance?.PlayErrorShake();
                     ShowMessage(ScreenId.Name, "Bé nhập tên của mình nhé.");
+                }
                 else
                     Open(ScreenId.Age);
             });
@@ -191,7 +194,7 @@ namespace RungChuongVang
             Hit(ScreenId.Home, "Hộp thư", 280, 62, 48, 50, () => Open(ScreenId.Inbox));
             Hit(ScreenId.Home, "Quét ngay", 16, 369, 370, 196, () => Open(ScreenId.Scan), true);
             Hit(ScreenId.Home, "Hướng dẫn quét AR", 16, 589, 370, 109, () => Open(ScreenId.Guide), true);
-            ButtonOn(firstHomeBook, "Trạm thu phí quái lạ", new Rect(0, 0, 120, 160), () => Open(ScreenId.Stickers));
+            ButtonOn(firstHomeBook, "Trạm thu phí quái lạ", new Rect(0, 0, 120, 160), OpenBook);
             Hit(ScreenId.Home, "Xem tất cả", 246, 970, 132, 62, () => Open(ScreenId.Books), true);
             Hit(ScreenId.Home, "Hồ sơ", 16, 149, 370, 196, () => Open(ScreenId.Profile), true);
             Hit(ScreenId.Home, "Cửa hàng trang phục", 119, 66, 44, 44, () => OpenWardrobe());
@@ -203,7 +206,7 @@ namespace RungChuongVang
             }, true);
             Hit(ScreenId.Profile, "Cửa hàng trang phục", 16, 364, 370, 109, OpenWardrobe, true);
             Hit(ScreenId.Profile, "Sticker gần đây", 16, 494, 370, 123, () => Open(ScreenId.Stickers), true);
-            Hit(ScreenId.Profile, "Sách của tôi", 19, 669, 122, 156, () => Open(ScreenId.Stickers), true);
+            Hit(ScreenId.Profile, "Sách của tôi", 19, 669, 122, 156, OpenBook, true);
             Hit(ScreenId.Profile, "Thêm sách", 145, 675, 112, 149, () => Open(ScreenId.Scan), true);
             Hit(ScreenId.Profile, "Cài đặt", 336, 62, 50, 50, () => Open(ScreenId.Settings));
             Hit(ScreenId.Profile, "Hộp thư", 280, 62, 48, 50, () => Open(ScreenId.Inbox));
@@ -259,7 +262,7 @@ namespace RungChuongVang
                 Hit(screen, "Trang hướng dẫn trước", 106, 650, 62, 65, () => Display(next, -1));
                 Hit(screen, "Trang hướng dẫn sau", 227, 650, 62, 65, () => Display(next, 1));
             }
-            Hit(ScreenId.Books, "Trạm thu phí quái lạ", 16, 149, 177, 272, () => Open(ScreenId.Stickers));
+            Hit(ScreenId.Books, "Trạm thu phí quái lạ", 16, 149, 177, 272, OpenBook);
             Hit(ScreenId.Books, "Quét bìa sách", 209, 149, 177, 242, () => Open(ScreenId.Scan));
             AddBack(ScreenId.Stickers);
             Hit(ScreenId.Stickers, "Bài kiểm tra cuối sách", 16, 130, 370, 150, () => Open(ScreenId.Quiz));
@@ -281,6 +284,12 @@ namespace RungChuongVang
                 (RectTransform)quizChoices[0].face.transform.parent);
             TextButton(ScreenId.GrandPrize, "grand-ok", "OK", () => Open(ScreenId.Stickers, true));
             AddBack(ScreenId.GrandPrize, navigate: () => Open(ScreenId.Stickers, true));
+        }
+
+        private void OpenBook()
+        {
+            ArAudioManager.Instance?.PlayPageTurn();
+            Open(ScreenId.Stickers);
         }
 
         private void BindTabs(ScreenId screen)
@@ -338,7 +347,6 @@ namespace RungChuongVang
 
         private void Back()
         {
-            ArAudioManager.Instance?.PlayBack();
             if (notice != null)
             {
                 CloseNotice();
@@ -391,20 +399,22 @@ namespace RungChuongVang
             var audio = ArAudioManager.Instance;
             if (audio != null)
             {
-                if (tabArtwork.ContainsKey(previous) && tabArtwork.ContainsKey(screen) && previous != screen)
-                    audio.PlayTabSwitch();
+                if ((previous == ScreenId.Guide && screen == ScreenId.GuideNext) ||
+                    (previous == ScreenId.GuideNext && screen == ScreenId.Guide))
+                    audio.PlayPageTurn();
+
                 switch (screen)
                 {
                     case ScreenId.Intro:
                         audio.PlayBgm(ArAudioManager.BgmTrack.MenuCalm, 0.8f);
-                        audio.PlayIntroSparkle();
                         break;
                     case ScreenId.Quiz:
                         audio.PlayBgm(ArAudioManager.BgmTrack.Quiz, 0.45f);
                         break;
                     case ScreenId.GrandPrize:
                         audio.PlayBgm(ArAudioManager.BgmTrack.MenuCalm, 0.5f);
-                        audio.PlayGrandPrizeBell();
+                        if (previous != ScreenId.Quiz)
+                            audio.PlayGrandPrizeBell();
                         break;
                     case ScreenId.Scan:
                         audio.PlayBgm(ArAudioManager.BgmTrack.ScanAmbient, 0.5f);
@@ -587,6 +597,7 @@ namespace RungChuongVang
         {
             if (string.IsNullOrWhiteSpace(editName.text))
             {
+                ArAudioManager.Instance?.PlayErrorShake();
                 ShowMessage(ScreenId.EditProfile, "Bé nhập tên của mình nhé.");
                 return;
             }
@@ -776,7 +787,10 @@ namespace RungChuongVang
             if (Keyboard.current?.escapeKey.wasPressedThisFrame == true || Gamepad.current?.buttonEast.wasPressedThisFrame == true)
             {
                 if (EventSystem.current?.currentSelectedGameObject?.GetComponent<InputField>()?.isFocused != true)
+                {
                     Back();
+                    ArAudioManager.Instance?.PlayButtonTap();
+                }
             }
             if (Keyboard.current?.tabKey.wasPressedThisFrame == true)
             {

@@ -49,40 +49,40 @@ public static class ArAudioBankBuilder
         bank.bgmMenuCalm = LoadClip(BgmFolder, "bgm_menu_calm") ?? rootOutsideBgm;
         bank.bgmScanAmbient = LoadClip(BgmFolder, "bgm_scan_ambient");
         bank.bgmC1Workshop = LoadClip(BgmFolder, "bgm_c1_workshop");
-        bank.bgmC2Mysterious = LoadClip(BgmFolder, "bgm_c2_mysterious");
         bank.bgmC2Sunny = LoadClip(BgmFolder, "bgm_c2_sunny");
-        bank.bgmQuiz = LoadClip(BgmFolder, "bgm_quiz");
+        bank.bgmQuiz = LoadClip(BgmFolder, "bgm_quiz") ?? bank.bgmMenuCalm;
 
-        // UI SFX (keep sfxQuizCorrect null when falling back to SFX_win so Quiz -> GrandPrize never double-plays)
-        AudioClip rootBtnSfx = LoadClip(AudioRoot, "SFX_btn");
-        AudioClip rootWinSfx = LoadClip(AudioRoot, "SFX_win");
-        bank.sfxButtonTap = LoadClip(SfxFolder, "sfx_btn_tap") ?? rootBtnSfx;
-        bank.sfxBack = LoadClip(SfxFolder, "sfx_back");
-        bank.sfxTabSwitch = LoadClip(SfxFolder, "sfx_tab_switch");
-        bank.sfxIntroSparkle = LoadClip(SfxFolder, "sfx_intro_sparkle");
-        bank.sfxErrorShake = LoadClip(SfxFolder, "sfx_error_shake");
-        bank.sfxWardrobeEquip = LoadClip(SfxFolder, "sfx_wardrobe_equip");
-        bank.sfxStickerUnlock = LoadClip(SfxFolder, "sfx_sticker_unlock") ?? rootWinSfx;
-        bank.sfxGrandPrizeBell = LoadClip(SfxFolder, "sfx_grand_prize_bell") ?? rootWinSfx;
-        bank.sfxQuizCorrect = LoadClip(SfxFolder, "sfx_quiz_correct");
-        bank.sfxQuizWrong = LoadClip(SfxFolder, "sfx_quiz_wrong");
+        // Reuse source clips across actions. Each slot can still take a dedicated override.
+        AudioClip chapterWin = LoadClip(SfxFolder, "sfx_win");
+        AudioClip pop = LoadClip(SfxFolder, "sfx_c1_milo_tap");
+        AudioClip chime = LoadClip(SfxFolder, "sfx_ar_scan_found");
+        bank.sfxButtonTap = LoadClip(AudioRoot, "SFX_btn");
+        bank.sfxIntroSparkle = LoadClip(SfxFolder, "sfx_intro");
+        bank.sfxErrorShake = LoadClip(SfxFolder, "sfx_error");
+        bank.sfxWardrobeEquip = LoadClip(SfxFolder, "sfx_wardrobe_equip") ?? pop;
+        bank.sfxGrandPrizeBell = LoadClip(SfxFolder, "sfx_grand_prize_bell");
+        bank.sfxStickerUnlock = LoadClip(SfxFolder, "sfx_sticker_unlock") ?? bank.sfxGrandPrizeBell;
+        bank.sfxQuizCorrect = LoadClip(SfxFolder, "sfx_quiz_correct") ?? bank.sfxGrandPrizeBell;
+        bank.sfxQuizWrong = LoadClip(SfxFolder, "sfx_quiz_wrong") ?? bank.sfxErrorShake;
 
         // AR & Chapters SFX
-        bank.sfxScanFound = LoadClip(SfxFolder, "sfx_ar_scan_found");
-        bank.sfxC1MiloTap = LoadClip(SfxFolder, "sfx_c1_milo_tap");
+        bank.sfxScanFound = chime;
+        bank.sfxC1MiloTap = pop;
         bank.sfxC1PaperWhoosh = LoadClip(SfxFolder, "sfx_c1_paper_whoosh");
-        bank.sfxC1BoxPop = LoadClip(SfxFolder, "sfx_c1_box_pop");
-        bank.sfxC1PieceGrab = LoadClip(SfxFolder, "sfx_c1_piece_grab");
+        bank.sfxC1BoxPop = LoadClip(SfxFolder, "sfx_c1_box_pop") ?? pop;
+        bank.sfxC1PieceGrab = LoadClip(SfxFolder, "sfx_c1_piece_grab") ?? pop;
+        // Entering the slot already has a glow and haptic pulse. Only a successful drop clicks.
         bank.sfxC1SnapZone = LoadClip(SfxFolder, "sfx_c1_snap_zone");
-        bank.sfxC1PieceSnap = LoadClip(SfxFolder, "sfx_c1_piece_snap");
-        bank.sfxC1PieceDetach = LoadClip(SfxFolder, "sfx_c1_piece_detach");
-        bank.sfxC1Complete = LoadClip(SfxFolder, "sfx_c1_complete") ?? rootWinSfx;
+        bank.sfxC1PieceSnap = pop;
+        bank.sfxC1PieceDetach = LoadClip(SfxFolder, "sfx_c1_piece_detach") ?? pop;
+        bank.sfxC1Complete = LoadClip(SfxFolder, "sfx_c1_complete") ?? chapterWin;
 
-        bank.sfxC2EngineLoop = LoadClip(SfxFolder, "sfx_c2_engine_loop");
-        bank.sfxC2LetterCollect = LoadClip(SfxFolder, "sfx_c2_letter_collect");
-        bank.sfxC2ObstacleHit = LoadClip(SfxFolder, "sfx_c2_obstacle_hit");
-        bank.sfxC2Milestone = LoadClip(SfxFolder, "sfx_c2_milestone");
-        bank.sfxC2WinBell = LoadClip(SfxFolder, "sfx_c2_win_bell") ?? rootWinSfx;
+        bank.sfxC2LetterCollect = LoadClip(SfxFolder, "sfx_c2_letter_collect") ?? pop;
+        bank.sfxC2ObstacleHit = LoadClip(SfxFolder, "sfx_obstacle_hit");
+        bank.sfxC2ObstacleWood = LoadClip(SfxFolder, "sfx_obstacle_wood");
+        bank.sfxC2ObstacleBush = LoadClip(SfxFolder, "sfx_obstacle_bush");
+        bank.sfxC2Milestone = LoadClip(SfxFolder, "sfx_c2_milestone") ?? chime;
+        bank.sfxC2WinBell = LoadClip(SfxFolder, "sfx_c2_win_bell") ?? chapterWin;
 
         EditorUtility.SetDirty(bank);
 
@@ -112,10 +112,9 @@ public static class ArAudioBankBuilder
 
             string baseName = Path.GetFileNameWithoutExtension(path);
             bool clipIsBgm = isBgm || baseName.StartsWith("BGM", System.StringComparison.OrdinalIgnoreCase);
-            bool isLoopSfx = !clipIsBgm && baseName == "sfx_c2_engine_loop";
             AudioImporterSampleSettings desired = importer.defaultSampleSettings;
             desired.loadType = clipIsBgm ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad;
-            desired.compressionFormat = isLoopSfx ? AudioCompressionFormat.ADPCM : AudioCompressionFormat.Vorbis;
+            desired.compressionFormat = AudioCompressionFormat.Vorbis;
             desired.quality = clipIsBgm ? 0.55f : 0.78f;
 
             bool changed = !importer.forceToMono

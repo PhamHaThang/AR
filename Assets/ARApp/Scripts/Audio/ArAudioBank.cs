@@ -13,14 +13,11 @@ namespace RungChuongVang
         [InspectorName("Menu & Trang chủ nhẹ nhàng")] public AudioClip bgmMenuCalm;
         [InspectorName("Chờ quét AR")] public AudioClip bgmScanAmbient;
         [InspectorName("Chương 1 - Xưởng lắp ghép")] public AudioClip bgmC1Workshop;
-        [InspectorName("Chương 2 - Rừng tăm tối")] public AudioClip bgmC2Mysterious;
         [InspectorName("Chương 2 - Rừng rực sáng")] public AudioClip bgmC2Sunny;
         [InspectorName("Trắc nghiệm & Giải đố")] public AudioClip bgmQuiz;
 
         [Header("Hiệu ứng Giao diện (UI SFX)")]
-        [InspectorName("Chạm nút chung")] public AudioClip sfxButtonTap;
-        [InspectorName("Nút quay lại")] public AudioClip sfxBack;
-        [InspectorName("Chuyển tab điều hướng")] public AudioClip sfxTabSwitch;
+        [InspectorName("Nút, điều hướng và công tắc")] public AudioClip sfxButtonTap;
         [InspectorName("Mở màn chào (Intro)")] public AudioClip sfxIntroSparkle;
         [InspectorName("Cảnh báo / Lỗi nhẹ")] public AudioClip sfxErrorShake;
         [InspectorName("Mặc trang phục mới")] public AudioClip sfxWardrobeEquip;
@@ -41,9 +38,10 @@ namespace RungChuongVang
         [InspectorName("C1 - Hoàn thành trạm thu phí")] public AudioClip sfxC1Complete;
 
         [Header("Hiệu ứng Chương 2 (Lái xe & Chữ J/Số)")]
-        [InspectorName("C2 - Tiếng động cơ xe (Loop)")] public AudioClip sfxC2EngineLoop;
         [InspectorName("C2 - Ăn chữ J / Số")] public AudioClip sfxC2LetterCollect;
-        [InspectorName("C2 - Va chướng ngại vật")] public AudioClip sfxC2ObstacleHit;
+        [InspectorName("C2 - Va vào đá")] public AudioClip sfxC2ObstacleHit;
+        [InspectorName("C2 - Va vào gỗ")] public AudioClip sfxC2ObstacleWood;
+        [InspectorName("C2 - Va vào bụi cây")] public AudioClip sfxC2ObstacleBush;
         [InspectorName("C2 - Chạm mốc biến đổi rừng")] public AudioClip sfxC2Milestone;
         [InspectorName("C2 - Chuông Vàng về đích")] public AudioClip sfxC2WinBell;
 

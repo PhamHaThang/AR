@@ -12,35 +12,33 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bcaf8d6cfa1a8f846bb0a1d58eee4884, type: 3}
   m_Name: ArAudioBank
   m_EditorClassIdentifier: Assembly-CSharp::RungChuongVang.ArAudioBank
-  bgmMenuCalm: {fileID: 8300000, guid: ccf4d03195c7f83479971c30e3a4586e, type: 3}
-  bgmScanAmbient: {fileID: 0}
-  bgmC1Workshop: {fileID: 0}
-  bgmC2Mysterious: {fileID: 0}
-  bgmC2Sunny: {fileID: 0}
-  bgmQuiz: {fileID: 0}
+  bgmMenuCalm: {fileID: 8300000, guid: 64bce9d1ff7c7aa48849495112456306, type: 3}
+  bgmScanAmbient: {fileID: 8300000, guid: c3f056fd1ab27f043aa7c5bff18aac7a, type: 3}
+  bgmC1Workshop: {fileID: 8300000, guid: 728abee43d6faed4c90081870a4b297e, type: 3}
+  bgmC2Sunny: {fileID: 8300000, guid: cd6026dd5a3716f459b8510e38e4a961, type: 3}
+  bgmQuiz: {fileID: 8300000, guid: 64bce9d1ff7c7aa48849495112456306, type: 3}
   sfxButtonTap: {fileID: 8300000, guid: 52ae5646bc1649e4d8e36846af662dff, type: 3}
-  sfxBack: {fileID: 0}
-  sfxTabSwitch: {fileID: 0}
-  sfxIntroSparkle: {fileID: 0}
-  sfxErrorShake: {fileID: 0}
-  sfxWardrobeEquip: {fileID: 0}
-  sfxStickerUnlock: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
-  sfxGrandPrizeBell: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
-  sfxQuizCorrect: {fileID: 0}
-  sfxQuizWrong: {fileID: 0}
-  sfxScanFound: {fileID: 0}
-  sfxC1MiloTap: {fileID: 0}
-  sfxC1PaperWhoosh: {fileID: 0}
-  sfxC1BoxPop: {fileID: 0}
-  sfxC1PieceGrab: {fileID: 0}
+  sfxIntroSparkle: {fileID: 8300000, guid: b7cb7952c48da7e4093faa9aa3b6646b, type: 3}
+  sfxErrorShake: {fileID: 8300000, guid: c16603b815d846e4f8e4bb88a16c6df7, type: 3}
+  sfxWardrobeEquip: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
+  sfxStickerUnlock: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
+  sfxGrandPrizeBell: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
+  sfxQuizCorrect: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
+  sfxQuizWrong: {fileID: 8300000, guid: c16603b815d846e4f8e4bb88a16c6df7, type: 3}
+  sfxScanFound: {fileID: 8300000, guid: 02547a3f8081bea4bab2b771aad3fabc, type: 3}
+  sfxC1MiloTap: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
+  sfxC1PaperWhoosh: {fileID: 8300000, guid: 573ea532beb4fa04687aad1ef90cbf24, type: 3}
+  sfxC1BoxPop: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
+  sfxC1PieceGrab: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
   sfxC1SnapZone: {fileID: 0}
-  sfxC1PieceSnap: {fileID: 0}
-  sfxC1PieceDetach: {fileID: 0}
+  sfxC1PieceSnap: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
+  sfxC1PieceDetach: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
   sfxC1Complete: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
-  sfxC2EngineLoop: {fileID: 0}
-  sfxC2LetterCollect: {fileID: 0}
-  sfxC2ObstacleHit: {fileID: 0}
-  sfxC2Milestone: {fileID: 0}
+  sfxC2LetterCollect: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
+  sfxC2ObstacleHit: {fileID: 8300000, guid: 7973e56c686ac594d8cc4bb2da0ec5a9, type: 3}
+  sfxC2ObstacleWood: {fileID: 8300000, guid: c195beb9051343119fc41233bbd320a7, type: 3}
+  sfxC2ObstacleBush: {fileID: 8300000, guid: de084511cf504e5d8fb4d558a1599b70, type: 3}
+  sfxC2Milestone: {fileID: 8300000, guid: 02547a3f8081bea4bab2b771aad3fabc, type: 3}
   sfxC2WinBell: {fileID: 8300000, guid: 8a0ba4e889e151640bd9abc2ff8d23b0, type: 3}
   voiceScanPrompt: {fileID: 0}
   voiceC1TapMilo: {fileID: 0}

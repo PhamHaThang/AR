@@ -81,6 +81,7 @@ namespace RungChuongVang
         private sealed class RoadObstacle
         {
             public GameObject Root;
+            public ArAudioManager.ObstacleSurface Surface;
             public float X;
             public float Z;
             public float HalfWidth;
@@ -425,7 +426,6 @@ namespace RungChuongVang
         {
             dragging = false;
             activeTouchId = -1;
-            ArAudioManager.Instance?.StopArLoops();
         }
 
         public void ClaimReward()
@@ -2279,6 +2279,9 @@ namespace RungChuongVang
             activeObstacles.Add(new RoadObstacle
             {
                 Root = holder,
+                Surface = isBush ? ArAudioManager.ObstacleSurface.Bush
+                    : isLog || isStump ? ArAudioManager.ObstacleSurface.Wood
+                    : ArAudioManager.ObstacleSurface.Rock,
                 X = x,
                 Z = z,
                 HalfWidth = isLog ? 1.20f : 1.00f,
@@ -2346,7 +2349,6 @@ namespace RungChuongVang
                 var em = carDustVfx.emission;
                 em.rateOverTime = 0f;
             }
-            ArAudioManager.Instance?.SetArEngineLoop(false);
 
             // Start the run smoothly as soon as the player tries dragging / steering left or right!
             if (startMoveAccum >= 0.28f || Mathf.Abs(carX) >= 0.28f)
@@ -2552,7 +2554,6 @@ namespace RungChuongVang
                 : thinkingLevel >= 3 ? 0.36f
                 : 0f;
             envVitality = Mathf.MoveTowards(envVitality, targetVitality, dt * 1.15f);
-            ArAudioManager.Instance?.SetChapterTwoForestBlend(envVitality);
             if (collectLightPulse > 0f)
                 collectLightPulse = Mathf.Max(0f, collectLightPulse - dt * 2.1f);
             if (bumpLightFlash > 0f)
@@ -2846,7 +2847,6 @@ namespace RungChuongVang
                     ? Mathf.Lerp(6f, 16f, Mathf.Clamp01(currentSpeed / maxSpeed))
                     : 0f;
             }
-            ArAudioManager.Instance?.SetArEngineLoop(true, Mathf.Clamp01(currentSpeed / Mathf.Max(0.1f, maxSpeed)), bumpStunTimer > 0f);
 
             // Speed-adaptive continuous drag response: steady at Stage 0 -> extra snappy & crisp at Stage 3!
             float prevX = carX;
@@ -3085,10 +3085,6 @@ namespace RungChuongVang
             int prev = thinkingLevel;
             thinkingLevel = Mathf.Min(maxThinkingLevel, thinkingLevel + 1);
 
-            if (thinkingLevel > 0)
-                SetDragGuideVisible(false);
-            ArAudioManager.Instance?.PlayC2WinBell();
-
             carHopping = true;
             carHopTimer = 0f;
             bool hitMilestone = (thinkingLevel == 3 || thinkingLevel == 6 || thinkingLevel == 9) && thinkingLevel > prev;
@@ -3096,9 +3092,13 @@ namespace RungChuongVang
             if (hitMilestone)
                 milestoneBoostTimer = 0.45f;
             TryHaptic();
-            ArAudioManager.Instance?.PlayC2LetterCollect(thinkingLevel / (float)Mathf.Max(1, maxThinkingLevel));
-            if (hitMilestone)
-                ArAudioManager.Instance?.PlayC2Milestone();
+            if (thinkingLevel < maxThinkingLevel)
+            {
+                if (hitMilestone)
+                    ArAudioManager.Instance?.PlayC2Milestone();
+                else
+                    ArAudioManager.Instance?.PlayC2LetterCollect(thinkingLevel / (float)Mathf.Max(1, maxThinkingLevel));
+            }
 
             // Layered joyful pickup VFX: expanding magic shockwave ring + HDR spinning stars + dreamy bokeh light orbs!
             Vector3 eatPos = new Vector3(item.X, 1.85f, item.Z);
@@ -3142,7 +3142,7 @@ namespace RungChuongVang
             bumpMessageTimer = 1.6f;
             bumpLightFlash = 0.55f;
             TryHaptic();
-            ArAudioManager.Instance?.PlayC2ObstacleHit();
+            ArAudioManager.Instance?.PlayC2ObstacleHit(obs.Surface);
 
             // Clean neutral dust puff on impact (never happy collectible sparkles!)
             if (carDustVfx)

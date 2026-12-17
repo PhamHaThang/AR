@@ -26,10 +26,14 @@ namespace RungChuongVang
         private ArAudioBank bank;
         private AudioSource musicPrimary;
         private AudioSource musicSecondary;
-        private AudioSource musicLayerB;
         private AudioSource uiSfxSource;
         private AudioSource arSfxSource;
-        private AudioSource arEngineSource;
+        private AudioSource uiDetailSource;
+        private AudioSource arPopSource;
+        private AudioSource arChimeSource;
+        private float uiDetailGain;
+        private float chimeDuration;
+        private float chimeGain;
         private AudioSource voiceSource;
 
         private BgmTrack currentTrack = BgmTrack.None;
@@ -42,17 +46,11 @@ namespace RungChuongVang
         private float effectsVolume = 0.5f;
         private bool touchFeedbackEnabled = true;
 
-        private float c2SunnyTarget;
-        private float c2SunnyCurrent;
         private float currentDuck = 1f;
-
-        private bool arEngineDesired;
-        private float arEngineTargetVolume;
-        private float arEngineTargetPitch = 1f;
 
         private float lastSnapZoneTime = -10f;
         private float lastVoiceEndTime = -10f;
-        private int suppressGenericTapFrame = -1;
+        private int lastUiSoundFrame = -1;
 
         public static ArAudioManager Ensure(AppDefaults defaults = null)
         {
@@ -110,6 +108,12 @@ namespace RungChuongVang
             else
                 TryLoadDefaultBank();
 
+            // Decode the first UI sounds before their corresponding animations start.
+            if (bank != null && bank.sfxButtonTap != null && bank.sfxButtonTap.loadState == AudioDataLoadState.Unloaded)
+                bank.sfxButtonTap.LoadAudioData();
+            if (bank != null && bank.sfxIntroSparkle != null && bank.sfxIntroSparkle.loadState == AudioDataLoadState.Unloaded)
+                bank.sfxIntroSparkle.LoadAudioData();
+
             float defMusic = defaults != null ? defaults.music : 0.7f;
             float defAr = defaults != null ? defaults.arVolume : 0.6f;
             float defFx = defaults != null ? defaults.effects : 0.5f;
@@ -142,10 +146,11 @@ namespace RungChuongVang
 
             musicPrimary = CreateSource("BGM_A", loop: true, priority: 64);
             musicSecondary = CreateSource("BGM_B", loop: true, priority: 65);
-            musicLayerB = CreateSource("BGM_LayerB", loop: true, priority: 66);
             uiSfxSource = CreateSource("SFX_UI", loop: false, priority: 120);
             arSfxSource = CreateSource("SFX_AR", loop: false, priority: 110);
-            arEngineSource = CreateSource("AR_EngineLoop", loop: true, priority: 100);
+            uiDetailSource = CreateSource("SFX_UI_Detail", loop: false, priority: 120);
+            arPopSource = CreateSource("SFX_AR_Pop", loop: false, priority: 115);
+            arChimeSource = CreateSource("SFX_AR_Chime", loop: false, priority: 115);
             voiceSource = CreateSource("Voice_Narrator", loop: false, priority: 32);
         }
 
@@ -180,12 +185,15 @@ namespace RungChuongVang
         {
             arVolume = Mathf.Clamp01(value);
             arSfxSource.volume = arVolume;
+            arPopSource.volume = arVolume;
+            UpdateChime();
         }
 
         public void SetEffectsVolume(float value)
         {
             effectsVolume = Mathf.Clamp01(value);
             uiSfxSource.volume = effectsVolume;
+            uiDetailSource.volume = effectsVolume * uiDetailGain;
         }
 
         public void SetTouchFeedback(bool enabled)
@@ -210,7 +218,6 @@ namespace RungChuongVang
             }
 
             AudioClip mainClip = null;
-            AudioClip layerClip = null;
             switch (track)
             {
                 case BgmTrack.MenuCalm:
@@ -223,8 +230,7 @@ namespace RungChuongVang
                     mainClip = bank.bgmC1Workshop;
                     break;
                 case BgmTrack.C2Forest:
-                    mainClip = bank.bgmC2Mysterious != null ? bank.bgmC2Mysterious : bank.bgmC2Sunny;
-                    layerClip = bank.bgmC2Sunny;
+                    mainClip = bank.bgmC2Sunny;
                     break;
                 case BgmTrack.Quiz:
                     mainClip = bank.bgmQuiz != null ? bank.bgmQuiz : bank.bgmMenuCalm;
@@ -246,25 +252,6 @@ namespace RungChuongVang
             incoming.time = 0f;
             incoming.volume = 0f;
             incoming.Play();
-
-            if (track == BgmTrack.C2Forest && layerClip != null && layerClip != mainClip)
-            {
-                c2SunnyCurrent = c2SunnyTarget;
-                musicLayerB.clip = layerClip;
-                musicLayerB.time = 0f;
-                musicLayerB.volume = 0f;
-                musicLayerB.Play();
-            }
-            else if (musicLayerB.isPlaying)
-            {
-                musicLayerB.Stop();
-                musicLayerB.clip = null;
-            }
-        }
-
-        public void SetChapterTwoForestBlend(float sunny01)
-        {
-            c2SunnyTarget = Mathf.Clamp01(sunny01);
         }
 
         private void FadeOutMusic(float fadeSeconds)
@@ -276,8 +263,6 @@ namespace RungChuongVang
             incoming.Stop();
             incoming.clip = null;
             incoming.volume = 0f;
-            if (musicLayerB.isPlaying)
-                musicLayerB.Stop();
         }
 
         private void Update()
@@ -293,27 +278,16 @@ namespace RungChuongVang
             if (crossfadeProgress < 1f)
                 crossfadeProgress = Mathf.Min(1f, crossfadeProgress + dt / crossfadeDuration);
 
-            if (currentTrack == BgmTrack.C2Forest)
-                c2SunnyCurrent = Mathf.MoveTowards(c2SunnyCurrent, c2SunnyTarget, dt * 1.1f);
-
             ApplyMusicMix();
 
-            // Smooth engine loop volume & pitch
-            if (arEngineSource != null)
-            {
-                float targetVol = arEngineDesired ? arEngineTargetVolume * arVolume : 0f;
-                arEngineSource.volume = Mathf.MoveTowards(arEngineSource.volume, targetVol, dt * 3.5f);
-                arEngineSource.pitch = Mathf.Lerp(arEngineSource.pitch, arEngineTargetPitch, dt * 6f);
-                if (!arEngineDesired && arEngineSource.volume <= 0.002f && arEngineSource.isPlaying)
-                    arEngineSource.Stop();
-            }
+            UpdateChime();
         }
 
         private void ApplyVolumesImmediate()
         {
             ApplyMusicMix();
-            if (uiSfxSource != null) uiSfxSource.volume = effectsVolume;
-            if (arSfxSource != null) arSfxSource.volume = arVolume;
+            SetEffectsVolume(effectsVolume);
+            SetArVolume(arVolume);
         }
 
         private void ApplyMusicMix()
@@ -330,89 +304,64 @@ namespace RungChuongVang
             if (crossfadeProgress >= 1f && outgoing.isPlaying)
                 outgoing.Stop();
 
-            if (currentTrack == BgmTrack.C2Forest && musicLayerB != null && musicLayerB.clip != null && active.isPlaying)
-            {
-                active.volume = baseBgm * crossfadeProgress * (1f - c2SunnyCurrent);
-                musicLayerB.volume = baseBgm * crossfadeProgress * c2SunnyCurrent;
-                if (!musicLayerB.isPlaying)
-                {
-                    musicLayerB.time = Mathf.Repeat(active.time, musicLayerB.clip.length);
-                    musicLayerB.Play();
-                }
-            }
-            else
-            {
-                active.volume = baseBgm * crossfadeProgress;
-            }
+            active.volume = baseBgm * crossfadeProgress;
         }
 
         // ---- UI SFX ----
 
-        public void SuppressNextButtonTap()
+        public void PlayButtonTap(bool changingTouchFeedback = false)
         {
-            suppressGenericTapFrame = Time.frameCount;
-        }
-
-        public void PlayButtonTap()
-        {
-            if (!touchFeedbackEnabled || suppressGenericTapFrame == Time.frameCount || bank == null)
+            // A result cue (error, reward, outfit, quiz) already acknowledges this click.
+            if ((!touchFeedbackEnabled && !changingTouchFeedback) || lastUiSoundFrame == Time.frameCount || bank == null)
                 return;
-            PlayUiOneShot(bank.sfxButtonTap, 0.8f, 0.96f, 1.05f);
-        }
-
-        public void PlayBack()
-        {
-            SuppressNextButtonTap();
-            if (bank != null)
-                PlayUiOneShot(bank.sfxBack, 0.85f, 0.98f, 1.02f);
-        }
-
-        public void PlayTabSwitch()
-        {
-            SuppressNextButtonTap();
-            if (bank != null)
-                PlayUiOneShot(bank.sfxTabSwitch, 0.85f, 0.98f, 1.04f);
+            PlayUiOneShot(bank.sfxButtonTap, 0.8f);
         }
 
         public void PlayIntroSparkle()
         {
             if (bank != null)
-                PlayUiOneShot(bank.sfxIntroSparkle, 0.8f, 1f, 1f);
+                PlayUiOneShot(bank.sfxIntroSparkle, 0.8f);
         }
 
         public void PlayErrorShake()
         {
-            SuppressNextButtonTap();
             if (bank != null)
-                PlayUiOneShot(bank.sfxErrorShake, 0.9f, 0.98f, 1.02f);
+                PlayUiOneShot(bank.sfxErrorShake, 0.9f);
         }
 
         public void PlayWardrobeEquip()
         {
-            SuppressNextButtonTap();
             if (bank != null)
-                PlayUiOneShot(bank.sfxWardrobeEquip, 0.95f, 0.98f, 1.04f);
+                PlayUiDetail(bank.sfxWardrobeEquip, 0.7f, 1.05f);
+        }
+
+        public void PlayPageTurn()
+        {
+            // Start just before the paper sweep. The full clip includes a lead-in for Milo.
+            if (bank != null)
+                PlayUiDetail(bank.sfxC1PaperWhoosh, 0.72f, 1.45f, 0.58f);
         }
 
         public void PlayStickerUnlock()
         {
             if (bank != null)
-                PlayUiOneShot(bank.sfxStickerUnlock, 0.95f, 1f, 1f);
+                PlayUiDetail(bank.sfxStickerUnlock, 0.85f, 1.15f);
         }
 
         public void PlayGrandPrizeBell()
         {
-            SuppressNextButtonTap();
             if (bank != null)
-                PlayUiOneShot(bank.sfxGrandPrizeBell, 1f, 1f, 1f);
+                PlayUiOneShot(bank.sfxGrandPrizeBell, 1f);
         }
 
         public void PlayQuizResult(bool correct)
         {
-            SuppressNextButtonTap();
             if (bank == null)
                 return;
-            PlayUiOneShot(correct ? bank.sfxQuizCorrect : bank.sfxQuizWrong, 0.95f, 1f, 1f);
+            if (correct)
+                PlayUiOneShot(bank.sfxQuizCorrect ?? bank.sfxGrandPrizeBell, 0.95f);
+            else
+                PlayUiDetail(bank.sfxQuizWrong, 0.85f, 0.9f);
             AudioClip voice = correct ? bank.voiceQuizCorrect : bank.voiceQuizRetry;
             if (voice != null)
                 PlayVoice(voice, isArContext: false);
@@ -423,39 +372,39 @@ namespace RungChuongVang
         public void PlayScanFound()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxScanFound, 0.95f, 1f, 1f);
+                PlayArOneShot(bank.sfxScanFound, 0.95f);
         }
 
         public void PlayC1MiloTap()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxC1MiloTap, 0.9f, 0.96f, 1.06f);
+                PlayArPop(bank.sfxC1MiloTap, 1f, 1f);
         }
 
         public void PlayC1PaperWhoosh()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxC1PaperWhoosh, 0.85f, 0.97f, 1.03f);
+                PlayArOneShot(bank.sfxC1PaperWhoosh, 0.85f);
         }
 
         public void PlayC1BoxPop()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxC1BoxPop, 0.92f, 0.97f, 1.05f);
+                PlayArPop(bank.sfxC1BoxPop, 0.9f, 0.85f);
         }
 
         public void PlayC1PieceGrab()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxC1PieceGrab, 0.85f, 0.95f, 1.06f);
+                PlayArPop(bank.sfxC1PieceGrab, 0.5f, 1.15f);
         }
 
         public void PlayC1SnapZone()
         {
-            if (bank == null || Time.unscaledTime - lastSnapZoneTime < 0.35f)
+            if (bank == null || bank.sfxC1SnapZone == null || Time.unscaledTime - lastSnapZoneTime < 0.35f)
                 return;
             lastSnapZoneTime = Time.unscaledTime;
-            PlayArOneShot(bank.sfxC1SnapZone, 0.65f, 0.98f, 1.04f);
+            PlayArPop(bank.sfxC1SnapZone, 0.32f, 1.35f);
         }
 
         public void PlayC1PieceSnap(int placedCount = 1, int totalCount = 7)
@@ -463,86 +412,66 @@ namespace RungChuongVang
             if (bank == null)
                 return;
             float progress = totalCount > 1 ? Mathf.Clamp01((placedCount - 1f) / (totalCount - 1f)) : 0f;
-            float pitch = Mathf.Lerp(0.96f, 1.18f, progress);
-            PlayArOneShot(bank.sfxC1PieceSnap, 0.95f, pitch, pitch);
+            PlayArPop(bank.sfxC1PieceSnap, 0.9f, Mathf.Lerp(1f, 1.03f, progress));
         }
 
         public void PlayC1PieceDetach()
         {
             if (bank != null)
-                PlayArOneShot(bank.sfxC1PieceDetach, 0.8f, 0.96f, 1.02f);
+                PlayArPop(bank.sfxC1PieceDetach, 0.58f, 0.78f);
         }
 
         public void PlayC1Complete()
         {
             if (bank == null)
                 return;
-            PlayArOneShot(bank.sfxC1Complete, 1f, 1f, 1f);
+            // Completion fires on the last drop. Give its wooden click room before the fanfare.
+            if (bank.sfxC1Complete != null && arVolume > 0.001f)
+            {
+                arSfxSource.clip = bank.sfxC1Complete;
+                arSfxSource.PlayDelayed(bank.sfxC1PieceSnap != null ? 0.2f : 0f);
+            }
             if (bank.voiceC1Complete != null)
                 PlayVoice(bank.voiceC1Complete, isArContext: true);
-        }
-
-        public void SetArEngineLoop(bool active, float normalizedSpeed01 = 0f, bool pausedOrStunned = false)
-        {
-            if (bank == null)
-                TryLoadDefaultBank();
-
-            if (!active || pausedOrStunned || bank == null || bank.sfxC2EngineLoop == null)
-            {
-                arEngineDesired = false;
-                return;
-            }
-
-            arEngineDesired = true;
-            float speed = Mathf.Clamp01(normalizedSpeed01);
-            arEngineTargetVolume = Mathf.Lerp(0.22f, 0.42f, speed);
-            arEngineTargetPitch = Mathf.Lerp(0.88f, 1.28f, speed);
-
-            if (arEngineSource != null)
-            {
-                if (arEngineSource.clip != bank.sfxC2EngineLoop)
-                    arEngineSource.clip = bank.sfxC2EngineLoop;
-                if (!arEngineSource.isPlaying && arVolume > 0.001f)
-                    arEngineSource.Play();
-            }
-        }
-
-        public void StopArLoops()
-        {
-            arEngineDesired = false;
-            if (arEngineSource != null && arEngineSource.isPlaying)
-                arEngineSource.Stop();
         }
 
         public void PlayC2LetterCollect(float progress01 = 0f)
         {
             if (bank == null)
                 return;
-            float pitch = Mathf.Lerp(0.95f, 1.24f, Mathf.Clamp01(progress01));
-            PlayArOneShot(bank.sfxC2LetterCollect, 0.95f, pitch, pitch);
+            float pitch = Mathf.Lerp(1.1f, 1.3f, Mathf.Clamp01(progress01));
+            PlayArPop(bank.sfxC2LetterCollect, 0.75f, pitch);
         }
 
-        public void PlayC2ObstacleHit()
+        public enum ObstacleSurface { Rock, Wood, Bush }
+
+        public void PlayC2ObstacleHit(ObstacleSurface surface)
         {
-            if (bank != null)
-                PlayArOneShot(bank.sfxC2ObstacleHit, 0.95f, 0.94f, 1.02f);
+            if (bank == null) return;
+            AudioClip clip = surface switch
+            {
+                ObstacleSurface.Wood => bank.sfxC2ObstacleWood,
+                ObstacleSurface.Bush => bank.sfxC2ObstacleBush,
+                _ => bank.sfxC2ObstacleHit
+            };
+            PlayArOneShot(clip ? clip : bank.sfxC2ObstacleHit, 0.78f);
         }
 
         public void PlayC2Milestone()
         {
             if (bank == null)
                 return;
-            PlayArOneShot(bank.sfxC2Milestone, 0.95f, 1f, 1f);
+            PlayChime(bank.sfxC2Milestone, 0.9f, 1.12f, 0.68f);
             if (bank.voiceC2Milestone != null)
                 PlayVoice(bank.voiceC2Milestone, isArContext: true);
         }
 
         public void PlayC2WinBell()
         {
-            StopArLoops();
             if (bank == null)
                 return;
-            PlayArOneShot(bank.sfxC2WinBell, 1f, 1f, 1f);
+            arChimeSource.Stop();
+            PlayArOneShot(bank.sfxC2WinBell, 1f);
             if (bank.voiceC2Complete != null)
                 PlayVoice(bank.voiceC2Complete, isArContext: true);
         }
@@ -581,20 +510,66 @@ namespace RungChuongVang
 
         public ArAudioBank Bank => bank;
 
-        private void PlayUiOneShot(AudioClip clip, float scale, float pitchMin, float pitchMax)
+        private void PlayUiOneShot(AudioClip clip, float scale)
         {
             if (clip == null || uiSfxSource == null || effectsVolume <= 0.001f)
                 return;
-            uiSfxSource.pitch = Random.Range(pitchMin, pitchMax);
-            uiSfxSource.PlayOneShot(clip, effectsVolume * scale);
+            lastUiSoundFrame = Time.frameCount;
+            uiSfxSource.PlayOneShot(clip, scale);
         }
 
-        private void PlayArOneShot(AudioClip clip, float scale, float pitchMin, float pitchMax)
+        // Pitch belongs to the source. Keep UI clicks and long AR clips at their original pitch.
+        private void PlayUiDetail(AudioClip clip, float gain, float pitch, float start = 0f)
+        {
+            if (clip == null || effectsVolume <= 0.001f)
+                return;
+            lastUiSoundFrame = Time.frameCount;
+            uiDetailGain = gain;
+            uiDetailSource.Stop();
+            uiDetailSource.clip = clip;
+            uiDetailSource.volume = effectsVolume * gain;
+            uiDetailSource.pitch = pitch;
+            uiDetailSource.time = start < clip.length ? start : 0f;
+            uiDetailSource.Play();
+        }
+
+        private void PlayArPop(AudioClip clip, float gain, float pitch)
+        {
+            if (clip == null || arVolume <= 0.001f)
+                return;
+            arPopSource.pitch = pitch;
+            arPopSource.PlayOneShot(clip, gain);
+        }
+
+        private void PlayChime(AudioClip clip, float gain, float pitch, float duration)
+        {
+            if (clip == null || arVolume <= 0.001f)
+                return;
+            arChimeSource.Stop();
+            arChimeSource.clip = clip;
+            arChimeSource.pitch = pitch;
+            arChimeSource.volume = arVolume * gain;
+            chimeGain = gain;
+            chimeDuration = duration;
+            arChimeSource.Play();
+        }
+
+        private void UpdateChime()
+        {
+            if (!arChimeSource.isPlaying)
+                return;
+            float remaining = chimeDuration - arChimeSource.time / arChimeSource.pitch;
+            if (remaining <= 0f)
+                arChimeSource.Stop();
+            else
+                arChimeSource.volume = arVolume * chimeGain * Mathf.Clamp01(remaining / 0.13f);
+        }
+
+        private void PlayArOneShot(AudioClip clip, float scale)
         {
             if (clip == null || arSfxSource == null || arVolume <= 0.001f)
                 return;
-            arSfxSource.pitch = Random.Range(pitchMin, pitchMax);
-            arSfxSource.PlayOneShot(clip, arVolume * scale);
+            arSfxSource.PlayOneShot(clip, scale);
         }
     }
 }
