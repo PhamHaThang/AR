@@ -62,6 +62,7 @@ public static class ArAudioBankBuilder
         bank.sfxWardrobeEquip = LoadClip(SfxFolder, "sfx_wardrobe_equip") ?? pop;
         bank.sfxGrandPrizeBell = LoadClip(SfxFolder, "sfx_grand_prize_bell");
         bank.sfxStickerUnlock = LoadClip(SfxFolder, "sfx_sticker_unlock") ?? bank.sfxGrandPrizeBell;
+        bank.sfxStickerRepeat = LoadClip(SfxFolder, "sfx_sticker_repeat") ?? pop;
         bank.sfxQuizCorrect = LoadClip(SfxFolder, "sfx_quiz_correct") ?? bank.sfxGrandPrizeBell;
         bank.sfxQuizWrong = LoadClip(SfxFolder, "sfx_quiz_wrong") ?? bank.sfxErrorShake;
 

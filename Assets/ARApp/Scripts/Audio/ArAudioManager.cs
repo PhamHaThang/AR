@@ -342,10 +342,14 @@ namespace RungChuongVang
                 PlayUiDetail(bank.sfxC1PaperWhoosh, 0.72f, 1.45f, 0.58f);
         }
 
-        public void PlayStickerUnlock()
+        public void PlayStickerReward(bool earned)
         {
-            if (bank != null)
+            if (bank == null)
+                return;
+            if (earned)
                 PlayUiDetail(bank.sfxStickerUnlock, 0.85f, 1.15f);
+            else
+                PlayUiDetail(bank.sfxStickerRepeat, 0.85f, 1f);
         }
 
         public void PlayGrandPrizeBell()

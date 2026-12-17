@@ -27,7 +27,6 @@ namespace RungChuongVang
         private DioramaLighting lightingRig;
         private Animation chapterAnimation;
         private Transform booth;
-        private Transform booksProp;
         private Transform paperProp;
         private Vector3 boothScale;
         private SkinnedMeshRenderer milo;
@@ -193,8 +192,7 @@ namespace RungChuongVang
 
             var content = art.transform.Find("Page axes/Chapter1/AR_Content");
             var props = content.Find("Props");
-            booksProp = props.Find("Books");
-            paperProp = props.Find("Paper_03") ?? props.Find("Paper_11") ?? props.Find("Paper_01");
+            paperProp = props.Find("Books/PurplePaper");
             booth = content.Find("TramThuPhi");
             boothScale = booth.localScale;
 
@@ -271,7 +269,7 @@ namespace RungChuongVang
             ArAudioManager.Instance?.PlayC1PaperWhoosh();
             HintChanged?.Invoke(Hint);
 
-            paperWipe.Begin(booksProp, paperProp, activeCamera, SwapToBooth, FinishPaperWipe);
+            paperWipe.Begin(paperProp, activeCamera, SwapToBooth, FinishPaperWipe);
         }
 
         private void SwapToBooth()
@@ -1006,7 +1004,7 @@ namespace RungChuongVang
         {
             if (guideHand3D)
                 Destroy(guideHand3D.gameObject);
-            paperWipe.Dispose();
+            paperWipe.Cancel();
             assemblyGame.PartReleased -= OnAssemblyPartChanged;
             assemblyGame.PartPlaced -= OnAssemblyPartChanged;
             assemblyGame.PartDetached -= OnAssemblyPartChanged;

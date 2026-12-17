@@ -22,6 +22,7 @@ MonoBehaviour:
   sfxErrorShake: {fileID: 8300000, guid: c16603b815d846e4f8e4bb88a16c6df7, type: 3}
   sfxWardrobeEquip: {fileID: 8300000, guid: 1a27c28805a45124fbba018bcad65be5, type: 3}
   sfxStickerUnlock: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
+  sfxStickerRepeat: {fileID: 8300000, guid: 7e26efb3d95040fe9b34aece7de5e88f, type: 3}
   sfxGrandPrizeBell: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
   sfxQuizCorrect: {fileID: 8300000, guid: 5f53f8ce36ed6c5459bb80a7f1041bb3, type: 3}
   sfxQuizWrong: {fileID: 8300000, guid: c16603b815d846e4f8e4bb88a16c6df7, type: 3}

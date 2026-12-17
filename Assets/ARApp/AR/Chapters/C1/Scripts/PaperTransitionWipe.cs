@@ -1,12 +1,10 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace RungChuongVang
 {
     /// <summary>
-    /// Extracts the big purple 3D paper sheet from Chapter 1's Props (or uses a fallback paper),
-    /// flies it OUT off the LEFT edge of the screen, turns around closer to the lens,
+    /// Lifts the purple sheet from its pose on the page, flies it off the left edge,
     /// and sweeps it back ACROSS the screen from LEFT to RIGHT (swapping Milo -> Toll Booth behind it)
     /// before gliding off the RIGHT edge.
     /// </summary>
@@ -20,8 +18,6 @@ namespace RungChuongVang
 
         private GameObject flyer;
         private Material flyerMaterial;
-        private Mesh extractedPaperMesh;
-        private Mesh remainingBooksMesh;
         private Camera activeCamera;
         private Vector3 startWorldPos;
         private Quaternion startWorldRot;
@@ -32,15 +28,11 @@ namespace RungChuongVang
         private Action onMidpointSwap;
         private Action onComplete;
 
-        /// <summary>
-        /// Splits the big purple paper island (center.x > 0.02 in Books local space) off the Books mesh
-        /// so the exact purple sheet detaches and flies away while the books stay in place until the swap.
-        /// Falls back to fallbackPaper if extraction is not available.
-        /// </summary>
-        internal void Begin(Transform booksProp, Transform fallbackPaper, Camera camera, Action midpointSwap, Action complete)
+        internal void Begin(Transform paper, Camera camera, Action midpointSwap, Action complete)
         {
             Cancel();
-            if (!camera)
+            if (!camera || !paper || !paper.TryGetComponent<MeshFilter>(out var filter) ||
+                !filter.sharedMesh || !paper.TryGetComponent<MeshRenderer>(out var renderer))
             {
                 midpointSwap?.Invoke();
                 complete?.Invoke();
@@ -50,45 +42,12 @@ namespace RungChuongVang
             activeCamera = camera;
             onMidpointSwap = midpointSwap;
             onComplete = complete;
-            elapsed = 0f;
-            swapped = false;
-
-            Mesh flyerMesh = null;
-            Material sourceMaterial = null;
-
-            if (booksProp && TryExtractPurplePaperFromBooks(booksProp, out extractedPaperMesh, out remainingBooksMesh,
-                    out Vector3 localCentroid, out sourceMaterial))
-            {
-                var booksFilter = booksProp.GetComponent<MeshFilter>();
-                if (booksFilter && remainingBooksMesh)
-                    booksFilter.sharedMesh = remainingBooksMesh;
-
-                flyerMesh = extractedPaperMesh;
-                startWorldPos = booksProp.TransformPoint(localCentroid);
-                startWorldRot = booksProp.rotation;
-                startWorldScale = booksProp.lossyScale;
-            }
-            else if (fallbackPaper)
-            {
-                var mf = fallbackPaper.GetComponent<MeshFilter>();
-                var mr = fallbackPaper.GetComponent<MeshRenderer>();
-                if (mf && mf.sharedMesh && mr)
-                {
-                    flyerMesh = mf.sharedMesh;
-                    sourceMaterial = mr.sharedMaterial;
-                    startWorldPos = fallbackPaper.position;
-                    startWorldRot = fallbackPaper.rotation;
-                    startWorldScale = fallbackPaper.lossyScale;
-                    mr.enabled = false;
-                }
-            }
-
-            if (!flyerMesh)
-            {
-                midpointSwap?.Invoke();
-                complete?.Invoke();
-                return;
-            }
+            startWorldPos = paper.position;
+            startWorldRot = paper.rotation;
+            startWorldScale = paper.lossyScale;
+            Mesh flyerMesh = filter.sharedMesh;
+            Material sourceMaterial = renderer.sharedMaterial;
+            renderer.enabled = false;
 
             Bounds meshBounds = flyerMesh.bounds;
             meshPlaneSize = new Vector2(
@@ -185,7 +144,7 @@ namespace RungChuongVang
             Vector3 exitRightCtrl = camTf.TransformPoint(new Vector3(frustumW * 2.55f, frustumH * 0.10f, depth * 1.40f));
             Vector3 exitRightFar = camTf.TransformPoint(new Vector3(frustumW * 3.45f, frustumH * 0.20f, depth * 1.80f));
 
-            // Extracted paper lies on local XY plane with normal along local +Z -> align +Z toward camera.
+            // The sheet faces local +Z. Turn that side toward the camera.
             Quaternion faceCam = Quaternion.LookRotation(-camTf.forward, camTf.up);
 
             if (t <= ExitLeftEnd)
@@ -279,26 +238,11 @@ namespace RungChuongVang
                 UnityEngine.Object.Destroy(flyerMaterial);
                 flyerMaterial = null;
             }
-            if (extractedPaperMesh)
-            {
-                UnityEngine.Object.Destroy(extractedPaperMesh);
-                extractedPaperMesh = null;
-            }
             activeCamera = null;
             onMidpointSwap = null;
             onComplete = null;
             swapped = false;
             elapsed = 0f;
-        }
-
-        internal void Dispose()
-        {
-            Cancel();
-            if (remainingBooksMesh)
-            {
-                UnityEngine.Object.Destroy(remainingBooksMesh);
-                remainingBooksMesh = null;
-            }
         }
 
         private void Finish()
@@ -311,155 +255,6 @@ namespace RungChuongVang
             var done = onComplete;
             Cancel();
             done?.Invoke();
-        }
-
-        private static bool TryExtractPurplePaperFromBooks(
-            Transform booksProp,
-            out Mesh paperMesh,
-            out Mesh booksRemainderMesh,
-            out Vector3 centroidLocal,
-            out Material material)
-        {
-            paperMesh = null;
-            booksRemainderMesh = null;
-            centroidLocal = Vector3.zero;
-            material = null;
-
-            var mf = booksProp.GetComponent<MeshFilter>();
-            var mr = booksProp.GetComponent<MeshRenderer>();
-            if (!mf || !mf.sharedMesh || !mr) return false;
-
-            Mesh src = mf.sharedMesh;
-            if (!src.isReadable) return false;
-
-            Vector3[] verts = src.vertices;
-            Vector3[] norms = src.normals;
-            Vector2[] uvs = src.uv;
-            int[] tris = src.triangles;
-            int n = verts.Length;
-            if (n == 0 || tris.Length == 0) return false;
-
-            int[] parent = new int[n];
-            for (int i = 0; i < n; i++) parent[i] = i;
-
-            int Find(int x)
-            {
-                while (parent[x] != x)
-                {
-                    parent[x] = parent[parent[x]];
-                    x = parent[x];
-                }
-                return x;
-            }
-
-            void Unite(int a, int b)
-            {
-                a = Find(a);
-                b = Find(b);
-                if (a != b) parent[a] = b;
-            }
-
-            for (int i = 0; i < tris.Length; i += 3)
-            {
-                Unite(tris[i], tris[i + 1]);
-                Unite(tris[i + 1], tris[i + 2]);
-            }
-            for (int i = 0; i < n; i++)
-                for (int j = i + 1; j < n; j++)
-                    if ((verts[i] - verts[j]).sqrMagnitude < 0.00001f)
-                        Unite(i, j);
-
-            var compBounds = new Dictionary<int, Bounds>();
-            for (int i = 0; i < n; i++)
-            {
-                int r = Find(i);
-                if (!compBounds.TryGetValue(r, out Bounds b))
-                    compBounds[r] = new Bounds(verts[i], Vector3.zero);
-                else
-                {
-                    b.Encapsulate(verts[i]);
-                    compBounds[r] = b;
-                }
-            }
-
-            // In Books local space, the big purple paper islands sit at center.x > 0.02 while books/yellow sheet sit at x < -0.05.
-            var paperRoots = new HashSet<int>();
-            Bounds purpleBounds = default;
-            bool hasPurple = false;
-            foreach (var kv in compBounds)
-            {
-                if (kv.Value.center.x > 0.02f)
-                {
-                    paperRoots.Add(kv.Key);
-                    if (!hasPurple) { purpleBounds = kv.Value; hasPurple = true; }
-                    else purpleBounds.Encapsulate(kv.Value);
-                }
-            }
-            if (!hasPurple) return false;
-
-            centroidLocal = purpleBounds.center;
-
-            var paperTris = new List<int>();
-            var keepTris = new List<int>();
-            for (int i = 0; i < tris.Length; i += 3)
-            {
-                int r = Find(tris[i]);
-                if (paperRoots.Contains(r))
-                {
-                    paperTris.Add(tris[i]);
-                    paperTris.Add(tris[i + 1]);
-                    paperTris.Add(tris[i + 2]);
-                }
-                else
-                {
-                    keepTris.Add(tris[i]);
-                    keepTris.Add(tris[i + 1]);
-                    keepTris.Add(tris[i + 2]);
-                }
-            }
-            if (paperTris.Count == 0) return false;
-
-            paperMesh = BuildSubMesh(verts, norms, uvs, paperTris, centroidLocal, "PurplePaperExtracted");
-            booksRemainderMesh = keepTris.Count > 0
-                ? BuildSubMesh(verts, norms, uvs, keepTris, Vector3.zero, "BooksWithoutPurplePaper")
-                : null;
-            material = mr.sharedMaterial;
-            return true;
-        }
-
-        private static Mesh BuildSubMesh(Vector3[] srcVerts, Vector3[] srcNorms, Vector2[] srcUvs,
-            List<int> srcTris, Vector3 offset, string name)
-        {
-            var remap = new Dictionary<int, int>();
-            var outVerts = new List<Vector3>();
-            var outNorms = new List<Vector3>();
-            var outUvs = new List<Vector2>();
-            var outTris = new int[srcTris.Count];
-
-            bool hasNorms = srcNorms != null && srcNorms.Length == srcVerts.Length;
-            bool hasUvs = srcUvs != null && srcUvs.Length == srcVerts.Length;
-
-            for (int i = 0; i < srcTris.Count; i++)
-            {
-                int oldIdx = srcTris[i];
-                if (!remap.TryGetValue(oldIdx, out int newIdx))
-                {
-                    newIdx = outVerts.Count;
-                    remap[oldIdx] = newIdx;
-                    outVerts.Add(srcVerts[oldIdx] - offset);
-                    if (hasNorms) outNorms.Add(srcNorms[oldIdx]);
-                    if (hasUvs) outUvs.Add(srcUvs[oldIdx]);
-                }
-                outTris[i] = newIdx;
-            }
-
-            var mesh = new Mesh { name = name };
-            mesh.SetVertices(outVerts);
-            if (hasNorms) mesh.SetNormals(outNorms);
-            if (hasUvs) mesh.SetUVs(0, outUvs);
-            mesh.SetTriangles(outTris, 0);
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
         private static Vector3 QuadraticBezier(Vector3 a, Vector3 b, Vector3 c, float t)

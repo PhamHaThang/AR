@@ -22,6 +22,7 @@ namespace RungChuongVang
         [InspectorName("Cảnh báo / Lỗi nhẹ")] public AudioClip sfxErrorShake;
         [InspectorName("Mặc trang phục mới")] public AudioClip sfxWardrobeEquip;
         [InspectorName("Mở khóa Sticker mới")] public AudioClip sfxStickerUnlock;
+        [InspectorName("Sticker đã sưu tập")] public AudioClip sfxStickerRepeat;
         [InspectorName("Chuông Vàng thắng giải lớn")] public AudioClip sfxGrandPrizeBell;
         [InspectorName("Trả lời đúng (Quiz)")] public AudioClip sfxQuizCorrect;
         [InspectorName("Trả lời chưa đúng (Quiz)")] public AudioClip sfxQuizWrong;
