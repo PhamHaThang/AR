@@ -65,6 +65,7 @@ namespace RungChuongVang
         {
             public GameObject Root;
             public Transform Visual;
+            public Vector3 VisualCenter;
             public Transform Shadow;
             public Transform AuraRing;
             public Transform BodyHalo;
@@ -266,7 +267,6 @@ namespace RungChuongVang
         private float startMoveAccum;
         private float launchRamp;
         private int thinkingLevel;
-        private bool showDragGuide;
         private float envVitality;       // Smoothly interpolated 0..1 across tiers 0 / 3 / 6 / 9
         private bool stageLightActive;
 
@@ -301,7 +301,8 @@ namespace RungChuongVang
 
         // Pointer drag state
         private bool dragging;
-        private int activeTouchId = -1;
+        private Finger steeringFinger;
+        private double steeringPressTime;
         private Vector2 prevPointerPos;
 
         private static readonly int IdBaseMap = Shader.PropertyToID("_BaseMap");
@@ -338,7 +339,7 @@ namespace RungChuongVang
 
         public int ThinkingLevel => thinkingLevel;
         public int MaxThinkingLevel => maxThinkingLevel;
-        public bool ShowDragGuide => showDragGuide;
+        public bool ShowDragGuide => state == State.WaitingToStart;
         public bool IsRewardReady => state == State.Completed;
         public string RewardCaption => "Milo đã thoát khỏi Vùng Đờ Đẫn!";
 
@@ -347,20 +348,18 @@ namespace RungChuongVang
             get
             {
                 if (state == State.WaitingToStart)
-                    return "Kéo trái / phải để bắt đầu lái xe!";
+                    return "Kéo xe nhặt chữ J và các số!";
                 if (state == State.Completed || state == State.Claimed)
-                    return "Yay! Milo thoát khỏi Vùng Đờ Đẫn rồi!";
+                    return "Milo thoát khỏi Vùng Đờ Đẫn!";
                 if (bumpMessageTimer > 0f)
-                    return "Ôi! Tránh đá và khúc gỗ nhé!";
-                if (thinkingLevel == 0)
-                    return "Kéo trái / phải lái xe ăn chữ J và các số!";
+                    return "Tránh chướng ngại vật nhé!";
                 if (thinkingLevel >= 9)
-                    return "Sắp thoát khỏi Vùng Đờ Đẫn rồi!";
+                    return "Còn một điểm nữa thôi!";
                 if (thinkingLevel >= 6)
-                    return "Khu rừng đang xanh tươi lên rồi kìa!";
+                    return "Khu rừng xanh trở lại rồi!";
                 if (thinkingLevel >= 3)
                     return "Cây xanh bắt đầu mọc lên rồi!";
-                return "Kéo xe ăn chữ J và các số để tăng suy nghĩ!";
+                return "Nhặt chữ J và các số nhé!";
             }
         }
 
@@ -422,10 +421,13 @@ namespace RungChuongVang
             BookPageScanner.FrameFromReader(camera, page);
         }
 
-        public void OnTrackingLost()
+        public void OnTrackingLost() => ResetSteering();
+
+        private void ResetSteering()
         {
             dragging = false;
-            activeTouchId = -1;
+            steeringFinger = null;
+            steeringPressTime = 0;
         }
 
         public void ClaimReward()
@@ -941,7 +943,8 @@ namespace RungChuongVang
                     float delicateRing = Mathf.Exp(-Mathf.Pow((r - 0.68f) / 0.11f, 2f)) * 0.42f;
                     float angle = Mathf.Atan2(v, u);
                     float shimmer = 0.86f + 0.14f * Mathf.Cos(angle * 6f);
-                    float a = Mathf.Clamp01(softGlow + delicateRing * shimmer) * Mathf.SmoothStep(1.0f, 0.82f, r);
+                    float falloff = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.82f, 1f, r));
+                    float a = Mathf.Clamp01(softGlow + delicateRing * shimmer) * falloff;
                     pixels[y * size + x] = new Color(1f, 1f, 1f, a);
                 }
             }
@@ -1909,13 +1912,13 @@ namespace RungChuongVang
 
         private void ResetRun()
         {
+            ResetSteering();
             ClearDynamicObjects();
             state = State.WaitingToStart;
             startMoveAccum = 0f;
             launchRamp = 0f;
             thinkingLevel = 0;
             envVitality = 0f;
-            showDragGuide = true;
             carX = 0f;
             targetCarX = 0f;
             carXVelocity = 0f;
@@ -1981,60 +1984,74 @@ namespace RungChuongVang
             RewardReadyChanged?.Invoke(false);
         }
 
+        private void PositionLetterHalo(CollectibleLetter item, float diameter)
+        {
+            if (!item.BodyHalo || !item.Visual) return;
+
+            // Work in the letter's parent space so the offset shrinks with the pickup at page edges.
+            Quaternion view = activeCamera
+                ? Quaternion.Inverse(item.Root.transform.rotation) * activeCamera.transform.rotation
+                : Quaternion.identity;
+            Vector3 forward = view * Vector3.forward;
+            Vector3 center = item.Visual.localPosition + item.Visual.localRotation *
+                Vector3.Scale(item.VisualCenter, item.Visual.localScale);
+            center += forward * 0.42f;
+
+            // Keep the entire visible disc above the road at any viewing angle.
+            float verticalRadius = diameter * 0.5f * Mathf.Sqrt(Mathf.Max(0f, 1f - forward.y * forward.y));
+            center.y = Mathf.Max(center.y, 0.1f + verticalRadius);
+            item.BodyHalo.localPosition = center;
+            item.BodyHalo.localRotation = view * Quaternion.Euler(0f, 0f, breezeTime * 28f + item.BobPhase * 25f);
+            item.BodyHalo.localScale = Vector3.one * diameter;
+        }
+
+        private void PositionFloatingLetter(CollectibleLetter item)
+        {
+            float edgeMask = Mathf.Clamp01((PageHalfZ - Mathf.Abs(item.Z)) / 1.9f);
+            float bobSin = Mathf.Sin(engineBobTime * 0.45f + item.BobPhase);
+            float bobY = 1.65f + bobSin * 0.26f;
+            float swayYaw = Mathf.Sin(engineBobTime * 0.35f + item.BobPhase) * 16f;
+            item.Root.transform.localPosition = new Vector3(item.X, 0.09f * (1f - edgeMask), item.Z);
+            item.Root.transform.localScale = Vector3.one * edgeMask;
+            if (item.Visual)
+            {
+                float pulse = 1f + Mathf.Sin(engineBobTime * 0.55f + item.BobPhase) * 0.045f;
+                item.Visual.localPosition = new Vector3(0f, bobY - 0.10f, 0f);
+                item.Visual.localRotation = Quaternion.Euler(-38f, 180f + swayYaw, 0f);
+                item.Visual.localScale = Vector3.one * pulse;
+            }
+            if (item.Shadow)
+            {
+                float s = 1f - bobSin * 0.12f;
+                item.Shadow.localScale = new Vector3(2.85f * s, 2.25f * s, 1f);
+            }
+            if (item.AuraRing)
+            {
+                float ringPulse = 1f + Mathf.Sin(breezeTime * 3.4f + item.BobPhase) * 0.08f;
+                item.AuraRing.localRotation = Quaternion.Euler(90f, breezeTime * 55f + item.BobPhase * 30f, 0f);
+                item.AuraRing.localScale = new Vector3(3.35f * ringPulse, 3.35f * ringPulse, 1f);
+            }
+            float haloPulse = 1f + Mathf.Sin(breezeTime * 2.8f + item.BobPhase) * 0.08f;
+            PositionLetterHalo(item, 3.75f * haloPulse);
+            if (item.OrbitPivot)
+            {
+                item.OrbitPivot.localPosition = new Vector3(0f, bobY + 0.05f, 0f);
+                item.OrbitPivot.localRotation = Quaternion.Euler(14f, breezeTime * 105f + item.BobPhase * 40f, 0f);
+                if (activeCamera)
+                {
+                    for (int c = 0; c < item.OrbitPivot.childCount; c++)
+                        item.OrbitPivot.GetChild(c).rotation = activeCamera.transform.rotation;
+                }
+            }
+        }
+
         private void PositionStationaryDynamicObjects()
         {
             for (int i = 0; i < activeLetters.Count; i++)
             {
                 var item = activeLetters[i];
                 if (!item.Root) continue;
-                float edgeMask = Mathf.Clamp01((PageHalfZ - Mathf.Abs(item.Z)) / 1.9f);
-                float bobSin = Mathf.Sin(engineBobTime * 0.45f + item.BobPhase);
-                item.Root.transform.localPosition = new Vector3(item.X, 0f, item.Z);
-                item.Root.transform.localScale = Vector3.one * edgeMask;
-                if (item.Visual)
-                {
-                    float pulse = 1f + Mathf.Sin(engineBobTime * 0.55f + item.BobPhase) * 0.045f;
-                    item.Visual.localPosition = new Vector3(0f, 1.55f + bobSin * 0.24f, 0f);
-                    // Tilt gently toward the 53-deg AR reader camera so 'J' and digits 0-9 read crystal-clear head-on!
-                    item.Visual.localRotation = Quaternion.Euler(-38f, 180f + Mathf.Sin(engineBobTime * 0.35f + item.BobPhase) * 14f, 0f);
-                    item.Visual.localScale = Vector3.one * pulse;
-                }
-                if (item.Shadow)
-                {
-                    float s = 1f - bobSin * 0.12f;
-                    item.Shadow.localScale = new Vector3(2.85f * s, 2.25f * s, 1f);
-                }
-                if (item.AuraRing)
-                {
-                    float ringPulse = 1f + Mathf.Sin(breezeTime * 3.4f + item.BobPhase) * 0.08f;
-                    item.AuraRing.localRotation = Quaternion.Euler(90f, breezeTime * 55f + item.BobPhase * 30f, 0f);
-                    item.AuraRing.localScale = new Vector3(3.35f * ringPulse, 3.35f * ringPulse, 1f);
-                }
-                if (item.BodyHalo && item.Visual)
-                {
-                    float haloPulse = 1f + Mathf.Sin(breezeTime * 2.8f + item.BobPhase) * 0.08f;
-                    item.BodyHalo.localScale = Vector3.one * (3.75f * haloPulse);
-                    if (activeCamera)
-                    {
-                        // Float just behind the opaque 3D letter along view ray so the soft glow frames the silhouette cleanly!
-                        item.BodyHalo.position = item.Visual.position + activeCamera.transform.forward * 0.011f;
-                        item.BodyHalo.rotation = activeCamera.transform.rotation * Quaternion.Euler(0f, 0f, breezeTime * 28f + item.BobPhase * 25f);
-                    }
-                    else
-                    {
-                        item.BodyHalo.localPosition = new Vector3(0f, 1.55f + bobSin * 0.24f, 0.35f);
-                    }
-                }
-                if (item.OrbitPivot)
-                {
-                    item.OrbitPivot.localPosition = new Vector3(0f, 1.65f + bobSin * 0.24f, 0f);
-                    item.OrbitPivot.localRotation = Quaternion.Euler(14f, breezeTime * 105f + item.BobPhase * 40f, 0f);
-                    if (activeCamera)
-                    {
-                        for (int c = 0; c < item.OrbitPivot.childCount; c++)
-                            item.OrbitPivot.GetChild(c).rotation = activeCamera.transform.rotation;
-                    }
-                }
+                PositionFloatingLetter(item);
             }
             for (int i = 0; i < activeObstacles.Count; i++)
             {
@@ -2063,13 +2080,6 @@ namespace RungChuongVang
             for (int i = 0; i < effectRings.Count; i++)
                 if (effectRings[i].Transform) Destroy(effectRings[i].Transform.gameObject);
             effectRings.Clear();
-        }
-
-        private void SetDragGuideVisible(bool show)
-        {
-            if (showDragGuide == show) return;
-            showDragGuide = show;
-            DragGuideChanged?.Invoke(show);
         }
 
         private void SpawnNextPattern()
@@ -2171,6 +2181,11 @@ namespace RungChuongVang
             visual.localPosition = Vector3.zero;
             visual.localRotation = proto.localRotation;
             visual.localScale = proto.localScale * LetterScale;
+            // The FBX pivot sits below the glyph. Cache its actual centre in Visual's local space.
+            var glyph = visual.GetComponent<MeshRenderer>();
+            Vector3 visualCenter = glyph
+                ? visual.localRotation * Vector3.Scale(glyph.localBounds.center, visual.localScale)
+                : Vector3.zero;
             foreach (var r in visual.GetComponentsInChildren<Renderer>(true))
             {
                 r.shadowCastingMode = ShadowCastingMode.On;
@@ -2194,6 +2209,7 @@ namespace RungChuongVang
             {
                 Root = root,
                 Visual = visualHolder,
+                VisualCenter = visualCenter,
                 Shadow = shadow,
                 AuraRing = auraRing,
                 BodyHalo = bodyHalo,
@@ -2354,6 +2370,7 @@ namespace RungChuongVang
             if (startMoveAccum >= 0.28f || Mathf.Abs(carX) >= 0.28f)
             {
                 state = State.Running;
+                DragGuideChanged?.Invoke(false);
                 launchRamp = 0f;
                 currentSpeed = 0f;
                 HintChanged?.Invoke(Hint);
@@ -2373,103 +2390,77 @@ namespace RungChuongVang
                     targetCarX = Mathf.Clamp(targetCarX + axis * 15f * dt, -RoadHalfLimitX, RoadHalfLimitX);
             }
 
-            // 2) Bulletproof continuous touch / mouse / pointer drag steering across the road!
-            bool began = false, moved = false, ended = false;
-            Vector2 pos = Vector2.zero;
-
-            if (Touch.activeTouches.Count > 0)
+            var touches = Touch.activeTouches;
+            Touch? press = null;
+            Touch? held = null;
+            foreach (var touch in touches)
             {
-                if (activeTouchId < 0)
-                {
-                    var t0 = Touch.activeTouches[0];
-                    if (t0.phase != UnityEngine.InputSystem.TouchPhase.Ended &&
-                        t0.phase != UnityEngine.InputSystem.TouchPhase.Canceled)
-                    {
-                        activeTouchId = t0.touchId;
-                        began = true;
-                        pos = t0.screenPosition;
-                    }
-                }
-                else
-                {
-                    bool found = false;
-                    foreach (var t in Touch.activeTouches)
-                    {
-                        if (t.touchId != activeTouchId) continue;
-                        found = true;
-                        pos = t.screenPosition;
-                        if (t.phase == UnityEngine.InputSystem.TouchPhase.Moved ||
-                            t.phase == UnityEngine.InputSystem.TouchPhase.Stationary ||
-                            t.phase == UnityEngine.InputSystem.TouchPhase.Began)
-                            moved = true;
-                        else if (t.phase == UnityEngine.InputSystem.TouchPhase.Ended ||
-                                 t.phase == UnityEngine.InputSystem.TouchPhase.Canceled)
-                        {
-                            ended = true;
-                            activeTouchId = -1;
-                        }
-                        break;
-                    }
-                    if (!found) { ended = true; activeTouchId = -1; }
-                }
-            }
-            else
-            {
-                var mouse = Mouse.current;
-                if (mouse != null)
-                {
-                    pos = mouse.position.ReadValue();
-                    if (mouse.leftButton.isPressed)
-                    {
-                        if (!dragging) began = true;
-                        else moved = true;
-                    }
-                    else if (dragging)
-                    {
-                        ended = true;
-                    }
-                }
-                else if (Pointer.current != null)
-                {
-                    var ptr = Pointer.current;
-                    pos = ptr.position.ReadValue();
-                    if (ptr.press.isPressed)
-                    {
-                        if (!dragging) began = true;
-                        else moved = true;
-                    }
-                    else if (dragging)
-                    {
-                        ended = true;
-                    }
-                }
+                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began &&
+                    (!press.HasValue || touch.startTime >= press.Value.startTime))
+                    press = touch;
+                if (touch.finger == steeringFinger && touch.startTime == steeringPressTime &&
+                    touch.phase != UnityEngine.InputSystem.TouchPhase.Ended &&
+                    touch.phase != UnityEngine.InputSystem.TouchPhase.Canceled)
+                    held = touch;
             }
 
-            if (began)
+            // A real second finger must not take over steering. In Device Simulator a new
+            // mouse press supersedes any stale virtual contact left by switching windows.
+            bool takePress = press.HasValue && !held.HasValue;
+#if UNITY_EDITOR
+            if (press.HasValue && !press.Value.screen.native)
+                takePress = true;
+            var mouse = Mouse.current;
+            if (mouse != null && mouse.enabled && mouse.leftButton.wasPressedThisFrame && !takePress)
             {
-                if (IsScreenPosOverUI(pos))
-                {
-                    activeTouchId = -1;
-                    return;
-                }
-                dragging = true;
-                prevPointerPos = pos;
+                BeginSteering(mouse.position.ReadValue(), null, 0);
+                return;
             }
-            else if (moved && dragging)
+#endif
+            if (takePress)
             {
-                float maxStep = Mathf.Max(60f, Screen.width * 0.18f);
-                float dxPixels = Mathf.Clamp(pos.x - prevPointerPos.x, -maxStep, maxStep);
-                prevPointerPos = pos;
-                // Map ~56% of screen width drag to the full road width — effortless one-thumb drag!
-                float screenSpan = Mathf.Max(220f, Screen.width * 0.56f);
-                float worldDelta = (dxPixels / screenSpan) * (RoadHalfLimitX * 2f);
-                targetCarX = Mathf.Clamp(targetCarX + worldDelta, -RoadHalfLimitX, RoadHalfLimitX);
+                var touch = press.Value;
+                BeginSteering(touch.screenPosition, touch.finger, touch.startTime);
+                return;
             }
-            else if (ended)
+            if (held.HasValue)
+            {
+                SteerTo(held.Value.screenPosition);
+                return;
+            }
+            if (steeringFinger != null)
+                ResetSteering();
+
+            Pointer pointer = Mouse.current != null && Mouse.current.enabled ? Mouse.current : Pointer.current;
+            if (pointer == null || !pointer.enabled || pointer is Touchscreen || !pointer.press.isPressed)
             {
                 dragging = false;
-                activeTouchId = -1;
+                return;
             }
+            if (pointer.press.wasPressedThisFrame)
+                BeginSteering(pointer.position.ReadValue(), null, 0);
+            else if (dragging)
+                SteerTo(pointer.position.ReadValue());
+        }
+
+        private void BeginSteering(Vector2 pos, Finger finger, double pressTime)
+        {
+            ResetSteering();
+            if (IsScreenPosOverUI(pos)) return;
+            dragging = true;
+            steeringFinger = finger;
+            steeringPressTime = pressTime;
+            prevPointerPos = pos;
+        }
+
+        private void SteerTo(Vector2 pos)
+        {
+            float maxStep = Mathf.Max(60f, Screen.width * 0.18f);
+            float dxPixels = Mathf.Clamp(pos.x - prevPointerPos.x, -maxStep, maxStep);
+            prevPointerPos = pos;
+            float screenSpan = Mathf.Max(220f, Screen.width * 0.56f);
+            float worldDelta = dxPixels / screenSpan * (RoadHalfLimitX * 2f);
+            targetCarX = Mathf.Clamp(targetCarX + worldDelta, -RoadHalfLimitX, RoadHalfLimitX);
         }
 
         private void ScrollRoadAndScenery(float moveZ)
@@ -2942,7 +2933,7 @@ namespace RungChuongVang
                     }
                     if (item.Shadow) item.Shadow.localScale = Vector3.one * Mathf.Lerp(2.4f, 0f, Mathf.Clamp01(u * 1.6f));
                     if (item.AuraRing) item.AuraRing.localScale = Vector3.one * Mathf.Lerp(3.5f, 6.2f, u) * (1f - u);
-                    if (item.BodyHalo) item.BodyHalo.localScale = Vector3.one * Mathf.Lerp(4.0f, 7.0f, u) * (1f - u);
+                    PositionLetterHalo(item, Mathf.Lerp(4.0f, 7.0f, u) * (1f - u));
                     if (item.OrbitPivot)
                     {
                         item.OrbitPivot.localPosition = new Vector3(0f, 1.75f + u * 2.4f, 0f);
@@ -2957,54 +2948,7 @@ namespace RungChuongVang
                     continue;
                 }
 
-                float edgeMask = Mathf.Clamp01((PageHalfZ - Mathf.Abs(item.Z)) / 1.9f);
-                float bobSin = Mathf.Sin(engineBobTime * 0.45f + item.BobPhase);
-                float bobY = 1.65f + bobSin * 0.26f;
-                float swayYaw = Mathf.Sin(engineBobTime * 0.35f + item.BobPhase) * 16f;
-                item.Root.transform.localPosition = new Vector3(item.X, 0f, item.Z);
-                item.Root.transform.localScale = Vector3.one * edgeMask;
-                if (item.Visual)
-                {
-                    float pulse = 1f + Mathf.Sin(engineBobTime * 0.55f + item.BobPhase) * 0.045f;
-                    item.Visual.localPosition = new Vector3(0f, bobY - 0.10f, 0f);
-                    item.Visual.localRotation = Quaternion.Euler(-38f, 180f + swayYaw, 0f);
-                    item.Visual.localScale = Vector3.one * pulse;
-                }
-                if (item.Shadow)
-                {
-                    float s = 1f - bobSin * 0.12f;
-                    item.Shadow.localScale = new Vector3(2.85f * s, 2.25f * s, 1f);
-                }
-                if (item.AuraRing)
-                {
-                    float ringPulse = 1f + Mathf.Sin(breezeTime * 3.4f + item.BobPhase) * 0.08f;
-                    item.AuraRing.localRotation = Quaternion.Euler(90f, breezeTime * 55f + item.BobPhase * 30f, 0f);
-                    item.AuraRing.localScale = new Vector3(3.35f * ringPulse, 3.35f * ringPulse, 1f);
-                }
-                if (item.BodyHalo && item.Visual)
-                {
-                    float haloPulse = 1f + Mathf.Sin(breezeTime * 2.8f + item.BobPhase) * 0.08f;
-                    item.BodyHalo.localScale = Vector3.one * (3.75f * haloPulse);
-                    if (activeCamera)
-                    {
-                        item.BodyHalo.position = item.Visual.position + activeCamera.transform.forward * 0.011f;
-                        item.BodyHalo.rotation = activeCamera.transform.rotation * Quaternion.Euler(0f, 0f, breezeTime * 28f + item.BobPhase * 25f);
-                    }
-                    else
-                    {
-                        item.BodyHalo.localPosition = new Vector3(0f, bobY - 0.05f, 0.35f);
-                    }
-                }
-                if (item.OrbitPivot)
-                {
-                    item.OrbitPivot.localPosition = new Vector3(0f, bobY + 0.05f, 0f);
-                    item.OrbitPivot.localRotation = Quaternion.Euler(14f, breezeTime * 105f + item.BobPhase * 40f, 0f);
-                    if (activeCamera)
-                    {
-                        for (int c = 0; c < item.OrbitPivot.childCount; c++)
-                            item.OrbitPivot.GetChild(c).rotation = activeCamera.transform.rotation;
-                    }
-                }
+                PositionFloatingLetter(item);
 
                 // Generous, smooth pickup hitbox so collecting letters feels joyful & forgiving!
                 float dx = Mathf.Abs(carX - item.X);
@@ -3149,10 +3093,6 @@ namespace RungChuongVang
                 carDustVfx.Emit(10);
             ThinkingChanged?.Invoke(thinkingLevel, thinkingLevel - prev);
 
-            // Spec Rule 2 & 5: If bar returns to 0, re-show the drag hand guide!
-            if (thinkingLevel == 0)
-                SetDragGuideVisible(true);
-
             HintChanged?.Invoke(Hint);
         }
 
@@ -3167,7 +3107,6 @@ namespace RungChuongVang
             bumpMessageTimer = 0f;
             collectLightPulse = 1.25f;
             if (carDizzyPivot) carDizzyPivot.gameObject.SetActive(false);
-            SetDragGuideVisible(false);
             ArAudioManager.Instance?.PlayC2WinBell();
 
             for (int i = 0; i < carRenderers.Count; i++)
