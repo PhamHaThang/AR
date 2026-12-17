@@ -70,6 +70,10 @@ namespace RungChuongVang
         private readonly TollBoothAssemblyGame assemblyGame = new();
         private readonly List<RaycastResult> uiRaycastHits = new();
         private readonly List<Touch> liveTouches = new();
+#if UNITY_EDITOR
+        private Finger simulatorFinger;
+        private double simulatorPressTime;
+#endif
         private ARGuideHand3D guideHand3D;
 
         public event Action<string> HintChanged;
@@ -256,7 +260,6 @@ namespace RungChuongVang
             else if (step == Step.AssembleBooth)
             {
                 ResetAssembleInput();
-                assemblyGame.CancelDrag();
             }
         }
 
@@ -429,6 +432,9 @@ namespace RungChuongVang
 
         private void ResetAssembleInput()
         {
+#if UNITY_EDITOR
+            simulatorFinger = null;
+#endif
             activeAssembleTouchId = -1;
             assemblePointerDown = false;
             assembleBoxTouchActive = false;
@@ -438,12 +444,67 @@ namespace RungChuongVang
             assembleRightRotating = false;
             assembleTwoFingerRotating = false;
             assemblyGame.SetBoothRotating(false);
+            assemblyGame.CancelDrag();
         }
 
         private void OnDisable()
         {
             ResetAssembleInput();
         }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused && step == Step.AssembleBooth)
+                ResetAssembleInput();
+        }
+
+#if UNITY_EDITOR
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && step == Step.AssembleBooth)
+                ResetAssembleInput();
+        }
+
+        // Device Simulator converts one mouse into a virtual touchscreen. If the mouse
+        // leaves the window before release, an old contact can remain stationary.
+        // Only the latest press owns the simulated pointer, even when IDs are reused.
+        private void TickSimulatorPointer(float dt)
+        {
+            Touch? pressed = null;
+            Touch? held = null;
+            foreach (var touch in Touch.activeTouches)
+            {
+                if (touch.screen.native) continue;
+                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began &&
+                    (!pressed.HasValue || touch.startTime > pressed.Value.startTime))
+                    pressed = touch;
+                if (touch.finger == simulatorFinger && touch.startTime == simulatorPressTime)
+                    held = touch;
+            }
+
+            if (pressed.HasValue)
+            {
+                ResetAssembleInput();
+                var touch = pressed.Value;
+                if (IsScreenPosOverUI(touch.screenPosition)) return;
+                simulatorFinger = touch.finger;
+                simulatorPressTime = touch.startTime;
+                HandleAssemblePointerDown(touch.screenPosition);
+            }
+            else if (simulatorFinger != null)
+            {
+                if (!held.HasValue || held.Value.phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                    ResetAssembleInput();
+                else if (held.Value.phase == UnityEngine.InputSystem.TouchPhase.Ended)
+                {
+                    simulatorFinger = null;
+                    HandleAssemblePointerUp(held.Value.screenPosition, true);
+                }
+                else
+                    HandleAssemblePointerMove(held.Value.screenPosition, dt);
+            }
+        }
+#endif
 
         private void CollectLiveTouches()
         {
@@ -464,6 +525,27 @@ namespace RungChuongVang
         {
             if (!activeCamera) return;
 
+#if UNITY_EDITOR
+            // Game View uses the real mouse. Never fold stale simulator contacts into
+            // a two-finger gesture when switching between the two editor views.
+            var editorMouse = Mouse.current;
+            bool usingMouse = editorMouse != null && editorMouse.enabled &&
+                (editorMouse.leftButton.isPressed || editorMouse.rightButton.isPressed ||
+                 editorMouse.leftButton.wasReleasedThisFrame || editorMouse.rightButton.wasReleasedThisFrame);
+            if (usingMouse)
+            {
+                if (simulatorFinger != null || activeAssembleTouchId >= 0 || assembleTwoFingerRotating)
+                    ResetAssembleInput();
+                TickAssemblyMouse(dt);
+                return;
+            }
+            if (simulatorFinger != null || (Touchscreen.current != null && !Touchscreen.current.native))
+            {
+                TickSimulatorPointer(dt);
+                return;
+            }
+#endif
+
             // 1. Mobile Touch input (ignore Ended/Canceled ghosts so rapid taps never trigger 2-finger rotate!)
             var touches = Touch.activeTouches;
             if (touches.Count > 0)
@@ -477,8 +559,13 @@ namespace RungChuongVang
                         if (t.touchId != activeAssembleTouchId) continue;
                         found = true;
                         var phase = t.phase;
-                        if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
-                            phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                        // Tracking can skip the release frame and Android can reuse the same touch ID.
+                        if (phase == UnityEngine.InputSystem.TouchPhase.Began)
+                        {
+                            ResetAssembleInput();
+                        }
+                        else if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                                 phase == UnityEngine.InputSystem.TouchPhase.Canceled)
                         {
                             HandleAssemblePointerUp(t.screenPosition, phase == UnityEngine.InputSystem.TouchPhase.Ended);
                             activeAssembleTouchId = -1;
@@ -571,7 +658,11 @@ namespace RungChuongVang
                 activeAssembleTouchId = -1;
             }
 
-            // 2. Desktop / Unity Editor Mouse input (left-drag empty space/ghost OR right-drag anywhere rotates booth!)
+            TickAssemblyMouse(dt);
+        }
+
+        private void TickAssemblyMouse(float dt)
+        {
             var mouse = Mouse.current;
             if (mouse == null)
             {
@@ -618,7 +709,7 @@ namespace RungChuongVang
             if (mouse.leftButton.wasPressedThisFrame && !IsScreenPosOverUI(pos))
             {
                 if (assemblePointerDown)
-                    HandleAssemblePointerUp(pos, true);
+                    ResetAssembleInput();
                 HandleAssemblePointerDown(pos);
             }
             else if (assemblePointerDown && mouse.leftButton.isPressed)
@@ -633,6 +724,7 @@ namespace RungChuongVang
 
         private void HandleAssemblePointerDown(Vector2 screenPos)
         {
+            assemblyGame.PreparePointerDown();
             Ray ray = activeCamera.ScreenPointToRay(screenPos);
 
             // 1. Grab any floating piece immediately (always prioritized over placed pieces!).

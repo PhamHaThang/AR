@@ -667,9 +667,6 @@ namespace RungChuongVang
             if (!IsActive || admiring || !arBoxRoot || !arBoxRoot.activeInHierarchy || !arBoxCollider || !arBoxCollider.enabled)
                 return false;
 
-            PositionBoxAtPhoneBottom();
-            Physics.SyncTransforms();
-
             if (arBoxCollider.Raycast(ray, out _, 15f))
                 return true;
 
@@ -781,7 +778,9 @@ namespace RungChuongVang
                 part.Pivot.localRotation = part.AnimStartRot;
                 part.Pivot.localScale = part.AnimStartScale;
                 part.Pivot.gameObject.SetActive(true);
-                part.Collider.enabled = false;
+                // Use the visible size while leaving the box; expand the hit area once floating.
+                ApplyPartColliderSize(part, forFloating: false);
+                part.Collider.enabled = true;
                 ReleasedCount++;
 
                 // Delicate, dainty twinkle right over the small box flaps (never oversized!).
@@ -843,24 +842,32 @@ namespace RungChuongVang
             return bestLocal;
         }
 
-        /// <summary>
-        /// Raycasts against interactive parts. Always prioritizes Floating pieces over Placed pieces
-        /// (with a kid-friendly screen-space proximity fallback) so a nearby placed part like ThanhChan
-        /// can never block grabbing a floating piece like BienSTOP!
-        /// </summary>
+        private static bool CanGrabLoosePart(PartRuntime part) =>
+            part.State == PartState.Floating || part.State == PartState.ReturningToFloat ||
+            (part.State == PartState.JumpingOut && part.AnimTimer > 0f);
+
+        // The scanner updates the page pose in LateUpdate, after the last physics step.
+        // Sync once per press, before testing either the pieces or the box.
+        internal void PreparePointerDown()
+        {
+            if (arBoxRoot && arBoxRoot.activeInHierarchy)
+                PositionBoxAtPhoneBottom();
+            Physics.SyncTransforms();
+        }
+
         internal int RaycastPart(Ray ray, Vector2 screenPos, out bool hitPlacedPart)
         {
             hitPlacedPart = false;
             if (!IsActive || admiring || !boxOpened) return -1;
 
-            // Pass 1: Direct raycast against Floating / ReturningToFloat pieces first (strict priority over Placed!).
+            // Loose pieces take priority over the booth, even while flying out of the box.
             int bestFloating = -1;
             float bestFloatingDist = float.MaxValue;
             for (int i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
                 if (!part.Collider || !part.Collider.enabled) continue;
-                if (part.State != PartState.Floating && part.State != PartState.ReturningToFloat) continue;
+                if (!CanGrabLoosePart(part)) continue;
 
                 if (part.Collider.Raycast(ray, out RaycastHit hit, 15f) && hit.distance < bestFloatingDist)
                 {
@@ -880,7 +887,7 @@ namespace RungChuongVang
                 for (int i = 0; i < parts.Count; i++)
                 {
                     var part = parts[i];
-                    if (part.State != PartState.Floating && part.State != PartState.ReturningToFloat) continue;
+                    if (!CanGrabLoosePart(part)) continue;
                     Vector3 sp = arCamera.WorldToScreenPoint(part.Pivot.position);
                     if (sp.z <= 0f) continue;
                     float d = Vector2.Distance(screenPos, new Vector2(sp.x, sp.y));
@@ -946,11 +953,13 @@ namespace RungChuongVang
         {
             if (!IsActive || admiring || index < 0 || index >= parts.Count) return;
             var part = parts[index];
-            if (part.State == PartState.InsideBox || part.State == PartState.JumpingOut) return;
+            if (!CanGrabLoosePart(part) && part.State != PartState.Placed) return;
 
             if (dragIndex >= 0 && dragIndex != index)
                 CancelDrag();
 
+            isActivelyRotatingBooth = false;
+            admireYawVelocity = 0f;
             bool wasPlaced = part.IsPlaced;
             if (wasPlaced)
             {
